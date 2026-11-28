@@ -1,0 +1,20 @@
+================================================================================
+LOMI BINGO — ALL GAMES HISTORY PAGE, READ-ONLY BONUS RULES, GRANT % FIX & FOMO DROP
+Target: staging branch ONLY
+================================================================================
+
+1. Fix Grant Bonus (%) SQL Error (admin_rewards.ts /grant-percent)
+   - Build params dynamically so every $N placeholder matches an actual parameter.
+
+2. Read-Only + Edit Toggle on Bonus Rules Configuration (BonusRewardsDesk.tsx)
+   - Locked Read-Only summary by default; explicit "Edit Rules" button unlocks editing.
+
+3. Dedicated Top-Level Sidebar Page: All Games History (AllGamesHistoryDesk.tsx)
+   - Promoted to directTab 'all-games-history' in AdminSidebar.tsx (removed from Bonus dropdown).
+   - Separate industry-standard tabs for Bingo Rounds (game_rounds) & Fast Keno Rounds (keno_rounds).
+
+4. Luxury FOMO HH:MM:SS Countdown Banner (GamesPage.tsx + bonus_drop.ts)
+   - 1-second ticking countdown + social proof + optional minBetEtb play-to-unlock.
+
+5. In-Page Bonus Drop Ad & Telegram Group/Bot Poster (BonusDropDesk.tsx)
+   - Post active/scheduled drop to Official Channel/Group, Bot Subscribers, or Both.

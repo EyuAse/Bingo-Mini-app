@@ -19,6 +19,7 @@ export const BonusDropDesk: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [distributing, setDistributing] = useState(false);
+  const [announcing, setAnnouncing] = useState(false);
 
   const [title, setTitle] = useState('10 ETB All-Games Bonus Drop');
   const [amount, setAmount] = useState<number>(10);
@@ -26,12 +27,27 @@ export const BonusDropDesk: React.FC = () => {
   const [claimIntervalHours, setClaimIntervalHours] = useState<number>(24);
   const [windowStart, setWindowStart] = useState<string>('');
   const [windowEnd, setWindowEnd] = useState<string>('');
+  const [minBetEtb, setMinBetEtb] = useState<number>(0);
+  const [bannerImageUrl, setBannerImageUrl] = useState<string>('');
   const [stats, setStats] = useState({ totalClaims: 0, totalDistributed: 0, realPlayersCount: 0 });
   const [recentClaims, setRecentClaims] = useState<any[]>([]);
 
   // Instant distribution controls
   const [instantSegment, setInstantSegment] = useState<'all' | 'active_7d' | 'depositors'>('all');
   const [instantAmount, setInstantAmount] = useState<number>(10);
+
+  // Telegram Drop Ad Broadcaster state
+  const [adTarget, setAdTarget] = useState<'both' | 'channel' | 'bot'>('both');
+  const [adHeadline, setAdHeadline] = useState('🎁 10 ETB ALL-GAMES BONUS DROP LIVE!');
+  const [adMessage, setAdMessage] = useState(
+    '🎁 <b>10 ETB FREE BONUS DROP IS LIVE!</b> 🍋🎱\n\n' +
+      '⏳ <b>Limited-Time Claim Window!</b>\n' +
+      '🎮 Usable across <b>ALL GAMES</b> — 75-Ball Bingo &amp; 80-Ball Fast Keno!\n' +
+      '⚡ Open the Mini-App now to watch the live countdown and claim before time runs out!\n\n' +
+      '<i>አሁኑኑ ይግቡና ነፃ 10 ብር ቦነስዎን ይውሰዱ!</i> 👇'
+  );
+  const [adButtonText, setAdButtonText] = useState('🎁 Claim 10 ETB Bonus Now');
+  const [adPin, setAdPin] = useState(false);
 
   const loadDrop = useCallback(async () => {
     try {
@@ -46,6 +62,8 @@ export const BonusDropDesk: React.FC = () => {
         setClaimIntervalHours(Number(c.claimIntervalHours ?? 24));
         setWindowStart(toLocalInput(c.windowStart));
         setWindowEnd(toLocalInput(c.windowEnd));
+        setMinBetEtb(Number(c.minBetEtb ?? 0));
+        setBannerImageUrl(c.bannerImageUrl || '');
         setStats({
           totalClaims: Number(c.totalClaims || 0),
           totalDistributed: Number(c.totalDistributed || 0),
@@ -74,10 +92,12 @@ export const BonusDropDesk: React.FC = () => {
         isActive,
         claimIntervalHours,
         windowStart: windowStart ? new Date(windowStart).toISOString() : null,
-        windowEnd: windowEnd ? new Date(windowEnd).toISOString() : null
+        windowEnd: windowEnd ? new Date(windowEnd).toISOString() : null,
+        minBetEtb,
+        bannerImageUrl
       });
       if (res?.success) {
-        showToast('✅ Bonus drop schedule & interval saved!');
+        showToast('✅ Bonus drop schedule & countdown saved!');
         await loadDrop();
       } else {
         showToast(`❌ ${res?.error || 'Failed to save schedule'}`);
@@ -114,18 +134,45 @@ export const BonusDropDesk: React.FC = () => {
     }
   };
 
+  const handleAnnounceToTelegram = async () => {
+    if (!adMessage.trim()) {
+      showToast('⚠️ Please enter an announcement message');
+      return;
+    }
+    try {
+      setAnnouncing(true);
+      const res = await apiClient.admin.rewards.announceDrop({
+        target: adTarget,
+        title: adHeadline.trim() || title,
+        messageText: adMessage.trim(),
+        photoUrl: bannerImageUrl.trim() || undefined,
+        buttonText: adButtonText.trim() || `🎁 Claim ${amount} ETB Bonus`,
+        pinMessage: adPin
+      });
+      if (res?.success) {
+        showToast(`🚀 ${res.message || 'Bonus drop posted to Telegram!'}`);
+      } else {
+        showToast(`❌ ${res?.error || 'Failed to post bonus drop'}`);
+      }
+    } catch (err: any) {
+      showToast(`❌ ${err.message || 'Failed to post bonus drop'}`);
+    } finally {
+      setAnnouncing(false);
+    }
+  };
+
   return (
     <div className="enqu-dashboard-main">
       <EnquDeskHeader
         title="All-Users Bonus Drop"
-        subtitle="Distribute 10 ETB all-games bonus drops or configure recurring claim intervals for Bingo & Fast Keno"
+        subtitle="Schedule FOMO countdown drops, distribute 10 ETB across all games, and post live ads to Telegram Group & Bot"
         badge="All Games"
       />
 
       <div className="top" style={{ marginBottom: '16px' }}>
         <div>
           <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 800, color: 'var(--ink)' }}>
-            🎁 All-Users Bonus Drop &amp; Claim Schedule
+            🎁 All-Users Bonus Drop &amp; FOMO Broadcaster
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13.5px', color: 'var(--mute)' }}>
             Usable across all games (75-Ball Bingo + 80-Ball Fast Keno). Bots &amp; Synthetic accounts are strictly excluded.
@@ -143,7 +190,7 @@ export const BonusDropDesk: React.FC = () => {
           <div className="lab">Configured Drop Amount</div>
           <div className="val">ETB {fmt(amount)}</div>
           <div className="tr">
-            <span className="up">All Games</span> Bingo + Fast Keno
+            <span className="up">All Games</span> {minBetEtb > 0 ? `Unlock: Play ${fmt(minBetEtb)} ETB` : 'Free Instant Claim'}
           </div>
         </div>
         <div className="card">
@@ -154,7 +201,7 @@ export const BonusDropDesk: React.FC = () => {
         <div className="card">
           <div className="lab">Eligible Real Players</div>
           <div className="val">{stats.realPlayersCount.toLocaleString('en-US')}</div>
-          <div className="tr">Claim interval: {claimIntervalHours === 0 ? 'One-time' : `Every ${claimIntervalHours}h`}</div>
+          <div className="tr">Cooldown: {claimIntervalHours === 0 ? 'One-time' : `Every ${claimIntervalHours}h`}</div>
         </div>
       </div>
 
@@ -162,13 +209,13 @@ export const BonusDropDesk: React.FC = () => {
       <div className="grid g2" style={{ marginBottom: '16px' }}>
         {/* Left: Schedule & Interval Configuration */}
         <div className="card">
-          <h3 style={{ margin: '0 0 14px' }}>Scheduled Claim Window &amp; Time Interval</h3>
-          <form onSubmit={handleSaveSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <h3 style={{ margin: '0 0 14px' }}>Scheduled Claim Window, Countdown &amp; Unlock Rules</h3>
+          <form onSubmit={handleSaveSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'var(--panel)', borderRadius: '14px' }}>
               <div>
-                <div style={{ fontWeight: 700, fontSize: '14.5px' }}>Enable Player Self-Claim Banner</div>
+                <div style={{ fontWeight: 700, fontSize: '14.5px' }}>Enable Player FOMO Countdown Banner</div>
                 <div style={{ fontSize: '12px', color: 'var(--mute)' }}>
-                  Shows &ldquo;Claim {fmt(amount)} ETB Bonus&rdquo; in the Games Lobby during the active window.
+                  Shows live ticking HH:MM:SS countdown &amp; &ldquo;Claim {fmt(amount)} ETB&rdquo; in Games Lobby.
                 </div>
               </div>
               <button
@@ -201,7 +248,7 @@ export const BonusDropDesk: React.FC = () => {
             </div>
 
             <div>
-              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '5px' }}>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
                 Campaign Title
               </label>
               <input
@@ -216,7 +263,7 @@ export const BonusDropDesk: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
                   Bonus Amount (ETB)
                 </label>
                 <input
@@ -245,7 +292,7 @@ export const BonusDropDesk: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
                   Claim Interval / Cooldown (Hours)
                 </label>
                 <input
@@ -259,10 +306,10 @@ export const BonusDropDesk: React.FC = () => {
                 <div className="row" style={{ gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
                   {[
                     { h: 0, lbl: 'Once' },
+                    { h: 1, lbl: '1h' },
                     { h: 6, lbl: '6h' },
                     { h: 12, lbl: '12h' },
-                    { h: 24, lbl: '24h' },
-                    { h: 168, lbl: '7d' }
+                    { h: 24, lbl: '24h' }
                   ].map(opt => (
                     <button
                       key={opt.h}
@@ -280,8 +327,8 @@ export const BonusDropDesk: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '5px' }}>
-                  Window Start (Optional)
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
+                  Window Start (Upcoming Countdown)
                 </label>
                 <input
                   type="datetime-local"
@@ -292,8 +339,8 @@ export const BonusDropDesk: React.FC = () => {
                 />
               </div>
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '5px' }}>
-                  Window End (Optional)
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
+                  Window End (Closing Countdown)
                 </label>
                 <input
                   type="datetime-local"
@@ -305,88 +352,164 @@ export const BonusDropDesk: React.FC = () => {
               </div>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
+                  Play-to-Unlock Requirement (ETB, 0 = Free)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className="enqu-panel-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  value={minBetEtb}
+                  onChange={e => setMinBetEtb(Math.max(0, parseFloat(e.target.value) || 0))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
+                  Ad Photo Banner URL (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://..."
+                  className="enqu-panel-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  value={bannerImageUrl}
+                  onChange={e => setBannerImageUrl(e.target.value)}
+                />
+              </div>
+            </div>
+
             <div className="row" style={{ justifyContent: 'flex-end', paddingTop: '8px', borderTop: '1px solid var(--line)' }}>
               <button type="submit" className="enqu-btn-primary" disabled={saving || loading}>
-                {saving ? 'Saving...' : 'Save Claim Schedule'}
+                {saving ? 'Saving...' : 'Save Drop Schedule'}
               </button>
             </div>
           </form>
         </div>
 
-        {/* Right: Instant Bulk Distribution Card */}
+        {/* Right: Telegram Ad Broadcaster + Instant Distribution */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="card d">
-            <h3 style={{ margin: '0 0 8px' }}>⚡ Instant All-Users Distribution</h3>
-            <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: '#cbd5e1' }}>
-              Push a bonus immediately to every real player&apos;s wallet in one atomic transaction (no waiting for claims).
+          {/* In-Page Bonus Drop Ad & Telegram Group/Bot Broadcaster */}
+          <div className="card">
+            <h3 style={{ margin: '0 0 8px' }}>📢 Post Bonus Drop Ad to Group &amp; Bot</h3>
+            <p style={{ margin: '0 0 12px', fontSize: '12.5px', color: 'var(--mute)' }}>
+              Drive instant FOMO traffic by posting this drop directly to your Telegram Channel/Group and Bot players.
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '12px', color: '#e2e8f0', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                  Target Audience
-                </label>
-                <select
-                  value={instantSegment}
-                  onChange={e => setInstantSegment(e.target.value as any)}
+            <div className="row" style={{ gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+              {[
+                { id: 'both', label: '🔥 Both (Group + Bot)' },
+                { id: 'channel', label: '📢 Channel / Group' },
+                { id: 'bot', label: '🤖 Bot Subscribers' }
+              ].map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="enqu-btn-secondary"
                   style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.12)',
-                    color: '#ffffff',
-                    border: '1px solid rgba(255,255,255,0.2)',
-                    fontWeight: 600
+                    fontSize: '12px',
+                    background: adTarget === t.id ? 'var(--ink)' : undefined,
+                    color: adTarget === t.id ? '#fff' : undefined
                   }}
+                  onClick={() => setAdTarget(t.id as any)}
                 >
-                  <option value="all" style={{ color: '#111' }}>All Real Players ({stats.realPlayersCount})</option>
-                  <option value="active_7d" style={{ color: '#111' }}>Active Last 7 Days</option>
-                  <option value="depositors" style={{ color: '#111' }}>Verified Depositors Only</option>
-                </select>
-              </div>
+                  {t.label}
+                </button>
+              ))}
+            </div>
 
-              <div>
-                <label style={{ fontSize: '12px', color: '#e2e8f0', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                  Instant Drop Amount (ETB)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="1"
-                  value={instantAmount}
-                  onChange={e => setInstantAmount(Math.max(1, parseFloat(e.target.value) || 10))}
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: '9px 12px',
-                    borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.12)',
-                    color: '#ffffff',
-                    border: '1px solid rgba(255,255,255,0.2)',
-                    fontWeight: 700
-                  }}
-                />
-              </div>
+            <input
+              type="text"
+              className="enqu-panel-input"
+              style={{ width: '100%', boxSizing: 'border-box', marginBottom: '8px' }}
+              value={adHeadline}
+              onChange={e => setAdHeadline(e.target.value)}
+              placeholder="Ad Headline..."
+            />
 
+            <textarea
+              rows={4}
+              className="enqu-panel-input"
+              style={{ width: '100%', boxSizing: 'border-box', marginBottom: '8px', fontFamily: 'inherit' }}
+              value={adMessage}
+              onChange={e => setAdMessage(e.target.value)}
+            />
+
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                <input type="checkbox" checked={adPin} onChange={e => setAdPin(e.target.checked)} />
+                Pin in Group/Channel
+              </label>
               <button
                 type="button"
-                onClick={() => void handleInstantDistribute()}
-                disabled={distributing}
-                style={{
-                  marginTop: '4px',
-                  padding: '11px 16px',
-                  borderRadius: '12px',
-                  border: 0,
-                  background: '#10b981',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  fontSize: '13.5px'
-                }}
+                className="enqu-btn-primary"
+                onClick={() => void handleAnnounceToTelegram()}
+                disabled={announcing}
               >
-                {distributing ? 'Distributing...' : `🚀 Distribute ${fmt(instantAmount)} ETB Now`}
+                {announcing ? 'Posting...' : '🚀 Post Drop Ad Now'}
               </button>
             </div>
+          </div>
+
+          {/* Instant All-Users Distribution Card */}
+          <div className="card d">
+            <h3 style={{ margin: '0 0 6px' }}>⚡ Instant All-Users Distribution</h3>
+            <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#cbd5e1' }}>
+              Credit every real player&apos;s bonus wallet immediately in one atomic transaction.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '8px', marginBottom: '10px' }}>
+              <select
+                value={instantSegment}
+                onChange={e => setInstantSegment(e.target.value as any)}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '10px',
+                  background: 'rgba(255,255,255,0.12)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  fontWeight: 600
+                }}
+              >
+                <option value="all" style={{ color: '#111' }}>All Real Players ({stats.realPlayersCount})</option>
+                <option value="active_7d" style={{ color: '#111' }}>Active Last 7 Days</option>
+                <option value="depositors" style={{ color: '#111' }}>Verified Depositors</option>
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="1"
+                value={instantAmount}
+                onChange={e => setInstantAmount(Math.max(1, parseFloat(e.target.value) || 10))}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '10px',
+                  background: 'rgba(255,255,255,0.12)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  fontWeight: 700
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleInstantDistribute()}
+              disabled={distributing}
+              style={{
+                width: '100%',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                border: 0,
+                background: '#10b981',
+                color: '#ffffff',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              {distributing ? 'Distributing...' : `🚀 Distribute ${fmt(instantAmount)} ETB Now`}
+            </button>
           </div>
         </div>
       </div>

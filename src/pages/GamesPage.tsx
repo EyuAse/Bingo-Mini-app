@@ -9,6 +9,15 @@ import { GameModeSwitcher, LobbyGameMode } from '../components/games/GameModeSwi
 import { MoreGamesGrid } from '../components/games/MoreGamesGrid.tsx';
 import { TreasureRewardBanner } from '../components/games/TreasureRewardBanner.tsx';
 
+const formatCountdown = (ms: number): string => {
+  if (ms <= 0) return '00:00:00';
+  const totalSec = Math.floor(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+};
+
 export const GamesPage: React.FC = () => {
   const { t, lang } = useLanguage();
   const { isAuthenticated, user } = useAuth();
@@ -17,11 +26,25 @@ export const GamesPage: React.FC = () => {
   const [activeGameMode, setActiveGameMode] = useState<LobbyGameMode>('bingo');
   const [dropStatus, setDropStatus] = useState<{
     active: boolean;
+    state?: 'upcoming' | 'claimable' | 'cooldown' | 'wager_locked';
     canClaim: boolean;
     nextClaimAt?: string | null;
-    campaign?: { id: number; title: string; amount: number; claimIntervalHours: number; eligibleGames: string };
+    recentWageredEtb?: number;
+    campaign?: {
+      id: number;
+      title: string;
+      amount: number;
+      claimIntervalHours: number;
+      eligibleGames: string;
+      windowStart?: string | null;
+      windowEnd?: string | null;
+      totalClaims?: number;
+      minBetEtb?: number;
+      bannerImageUrl?: string | null;
+    };
   } | null>(null);
   const [isClaimingDrop, setIsClaimingDrop] = useState<boolean>(false);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   useEffect(() => {
     let active = true;
@@ -56,6 +79,15 @@ export const GamesPage: React.FC = () => {
       });
     return () => { active = false; };
   }, [isAuthenticated, user?.id]);
+
+  // 1-second live FOMO countdown ticker when a Bonus Drop banner is active
+  useEffect(() => {
+    if (!dropStatus?.active) return;
+    const timer = setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [dropStatus?.active]);
 
   const handleClaimBonusDrop = async () => {
     if (isClaimingDrop) return;
@@ -102,74 +134,130 @@ export const GamesPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 1b. Scheduled All-Games Bonus Drop Claim Banner (Non-blocking) */}
-        {isAuthenticated && dropStatus?.active && dropStatus.campaign && (
-          <div
-            style={{
-              background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #14532d 100%)',
-              borderRadius: '16px',
-              padding: '12px 14px',
-              marginBottom: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px',
-              border: '1px solid rgba(250, 204, 21, 0.35)',
-              boxShadow: '0 6px 18px rgba(15, 23, 42, 0.25)'
-            }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#facc15', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>🎁</span>
-                <span>{dropStatus.campaign.title}</span>
-              </div>
-              <div style={{ fontSize: '11.5px', color: '#e2e8f0', marginTop: '2px' }}>
-                {lang === 'am'
-                  ? 'ለቢንጎ እና ለፈጣን ኬኖ (ሁሉም ጨዋታዎች) የሚውል ነፃ ቦነስ'
-                  : 'Usable across all games · Bingo & Fast Keno'}
-              </div>
-            </div>
+        {/* 1b. Scheduled All-Games Bonus Drop FOMO Countdown Banner (Non-blocking) */}
+        {isAuthenticated && dropStatus?.active && dropStatus.campaign && (() => {
+          const camp = dropStatus.campaign!;
+          const targetTimeStr =
+            dropStatus.state === 'upcoming'
+              ? camp.windowStart
+              : dropStatus.state === 'cooldown'
+              ? dropStatus.nextClaimAt
+              : camp.windowEnd;
+          const targetMs = targetTimeStr ? new Date(targetTimeStr).getTime() : 0;
+          const remainingMs = targetMs > 0 ? Math.max(0, targetMs - nowTick) : 0;
+          const countdownText = targetMs > 0 ? formatCountdown(remainingMs) : '';
+          const minBet = camp.minBetEtb || 0;
+          const wagered = dropStatus.recentWageredEtb || 0;
+          const pct = minBet > 0 ? Math.min(100, Math.round((wagered / minBet) * 100)) : 100;
 
-            {dropStatus.canClaim ? (
-              <button
-                type="button"
-                onClick={() => void handleClaimBonusDrop()}
-                disabled={isClaimingDrop}
-                style={{
-                  background: 'linear-gradient(135deg, #facc15 0%, #eab308 100%)',
-                  color: '#0f172a',
-                  border: 0,
-                  borderRadius: '12px',
-                  padding: '8px 14px',
-                  fontWeight: 800,
-                  fontSize: '12.5px',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0
-                }}
-              >
-                {isClaimingDrop ? 'Claiming...' : `Claim ${dropStatus.campaign.amount.toFixed(0)} ETB`}
-              </button>
-            ) : (
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: '#94a3b8',
-                  background: 'rgba(255,255,255,0.08)',
-                  padding: '6px 10px',
-                  borderRadius: '10px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0
-                }}
-              >
-                {dropStatus.nextClaimAt
-                  ? `Next: ${new Date(dropStatus.nextClaimAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                  : 'Claimed ✓'}
-              </span>
-            )}
-          </div>
-        )}
+          return (
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0b1120 0%, #1e293b 50%, #064e3b 100%)',
+                borderRadius: '18px',
+                padding: '13px 14px',
+                marginBottom: '12px',
+                border: '1.5px solid rgba(250, 204, 21, 0.45)',
+                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.35)'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 900,
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        background: dropStatus.canClaim ? '#ef4444' : 'rgba(250, 204, 21, 0.18)',
+                        color: dropStatus.canClaim ? '#ffffff' : '#facc15',
+                        letterSpacing: '0.4px'
+                      }}
+                    >
+                      {dropStatus.state === 'upcoming'
+                        ? '⏳ UPCOMING DROP'
+                        : dropStatus.canClaim
+                        ? '🔥 LIVE NOW'
+                        : dropStatus.state === 'wager_locked'
+                        ? '🎯 PLAY TO UNLOCK'
+                        : '⏱️ COOLDOWN'}
+                    </span>
+                    {(camp.totalClaims || 0) > 0 && (
+                      <span style={{ fontSize: '10.5px', color: '#86efac', fontWeight: 700 }}>
+                        ⚡ {(camp.totalClaims || 0).toLocaleString('en-US')}+ claimed
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#facc15', marginTop: '4px' }}>
+                    🎁 {camp.title}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#e2e8f0', marginTop: '2px' }}>
+                    {lang === 'am'
+                      ? 'ለቢንጎ እና ለፈጣን ኬኖ (ሁሉም ጨዋታዎች) የሚውል ነፃ ቦነስ'
+                      : 'Usable across all games · Bingo & Fast Keno'}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', flexShrink: 0 }}>
+                  {countdownText && (
+                    <div
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: '12.5px',
+                        fontWeight: 800,
+                        color: '#fef08a',
+                        background: 'rgba(0,0,0,0.35)',
+                        padding: '4px 9px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(250, 204, 21, 0.3)'
+                      }}
+                    >
+                      {dropStatus.state === 'upcoming'
+                        ? `DROPS IN ${countdownText}`
+                        : dropStatus.state === 'cooldown'
+                        ? `NEXT ${countdownText}`
+                        : `ENDS ${countdownText}`}
+                    </div>
+                  )}
+
+                  {dropStatus.canClaim ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleClaimBonusDrop()}
+                      disabled={isClaimingDrop}
+                      style={{
+                        background: 'linear-gradient(135deg, #facc15 0%, #f59e0b 100%)',
+                        color: '#0f172a',
+                        border: 0,
+                        borderRadius: '11px',
+                        padding: '7px 14px',
+                        fontWeight: 900,
+                        fontSize: '12.5px',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        boxShadow: '0 4px 12px rgba(250, 204, 21, 0.35)'
+                      }}
+                    >
+                      {isClaimingDrop ? 'Claiming...' : `Claim ${camp.amount.toFixed(0)} ETB`}
+                    </button>
+                  ) : dropStatus.state === 'wager_locked' ? (
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#facc15' }}>
+                      {wagered.toFixed(0)}/{minBet.toFixed(0)} ETB played
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              {dropStatus.state === 'wager_locked' && minBet > 0 && (
+                <div style={{ marginTop: '8px', background: 'rgba(255,255,255,0.12)', height: '6px', borderRadius: '999px', overflow: 'hidden' }}>
+                  <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #facc15, #22c55e)' }} />
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* 2. Hero Feature Card (Bingo or Feature-Gated Fast Keno 80-Ball) */}
         {canShowKeno && (

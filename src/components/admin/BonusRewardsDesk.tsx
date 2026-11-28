@@ -325,120 +325,79 @@ export const BonusRewardsDesk: React.FC = () => {
         {activeTab === 'settings' && (
           <div className="enqu-grid enqu-g2">
             <div className="enqu-card">
-              <h3>Bonus Rules Configuration</h3>
-              <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-                {/* Registration Bonus */}
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', gap: '10px', flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0 }}>Bonus Rules Configuration</h3>
+                <span className="enqu-tag warn">🔒 View-Only · System Managed</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {/* Registration Bonus (Read-Only) */}
+                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '12px' }}>
                     <div>
                       <div style={{ fontWeight: 700, fontSize: '15px' }}>Registration Welcome Bonus</div>
                       <div style={{ fontSize: '12.5px', color: '#707070' }}>
                         Credited automatically on Telegram &amp; Web signup to the player&apos;s bonus wallet (playable, non-withdrawable).
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className={`enqu-toggle ${settings.regBonusEnabled ? 'on' : ''}`}
-                      onClick={() => setSettings(s => ({ ...s, regBonusEnabled: !s.regBonusEnabled }))}
-                      aria-label="Toggle registration bonus"
-                    />
+                    <span className={`enqu-tag ${settings.regBonusEnabled ? 'ok' : 'bad'}`}>
+                      {settings.regBonusEnabled ? '● Active' : 'Paused'}
+                    </span>
                   </div>
                   <div className="enqu-form-2col">
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#707070', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                        Bonus per new player (ETB)
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        className="enqu-input"
-                        value={settings.regBonusAmount}
-                        onChange={e => setSettings(s => ({ ...s, regBonusAmount: Math.max(0, parseFloat(e.target.value) || 0) }))}
-                      />
+                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '10px 14px', border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '11.5px', color: '#707070', fontWeight: 600 }}>Bonus per new player (ETB)</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#059669', marginTop: '4px' }}>
+                        ETB {fmt(settings.regBonusAmount)}
+                      </div>
                     </div>
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#707070', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                        Expires after (days, 0 = never)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        className="enqu-input"
-                        value={settings.regBonusExpiresDays}
-                        onChange={e => setSettings(s => ({ ...s, regBonusExpiresDays: Math.max(0, parseInt(e.target.value, 10) || 0) }))}
-                      />
+                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '10px 14px', border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '11.5px', color: '#707070', fontWeight: 600 }}>Expires after (days, 0 = never)</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#1b1b1b', marginTop: '4px' }}>
+                        {settings.regBonusExpiresDays === 0 ? '0 (Never)' : `${settings.regBonusExpiresDays} days`}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Referral Bonus */}
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '12px' }}>
+                {/* Referral Bonus (Read-Only) */}
+                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '12px' }}>
                     <div>
                       <div style={{ fontWeight: 700, fontSize: '15px' }}>Referral First-Deposit Bonus</div>
                       <div style={{ fontSize: '12.5px', color: '#707070' }}>
                         Credited to the referrer&apos;s bonus wallet when their invited friend&apos;s first deposit is approved.
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className={`enqu-toggle ${settings.refBonusEnabled ? 'on' : ''}`}
-                      onClick={() => setSettings(s => ({ ...s, refBonusEnabled: !s.refBonusEnabled }))}
-                      aria-label="Toggle referral bonus"
-                    />
+                    <span className={`enqu-tag ${settings.refBonusEnabled ? 'ok' : 'bad'}`}>
+                      {settings.refBonusEnabled ? '● Active' : 'Paused'}
+                    </span>
                   </div>
                   <div className="enqu-form-3col">
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#707070', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                        Percent of 1st deposit (%)
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        max="100"
-                        className="enqu-input"
-                        value={settings.refBonusPercent}
-                        onChange={e => setSettings(s => ({ ...s, refBonusPercent: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) }))}
-                      />
+                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '10px 14px', border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '11.5px', color: '#707070', fontWeight: 600 }}>Percent of 1st deposit</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#2563eb', marginTop: '4px' }}>
+                        {settings.refBonusPercent}%
+                      </div>
                     </div>
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#707070', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                        Minimum 1st deposit (ETB)
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        className="enqu-input"
-                        value={settings.refMinDeposit}
-                        onChange={e => setSettings(s => ({ ...s, refMinDeposit: Math.max(0, parseFloat(e.target.value) || 0) }))}
-                      />
+                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '10px 14px', border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '11.5px', color: '#707070', fontWeight: 600 }}>Minimum 1st deposit</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#1b1b1b', marginTop: '4px' }}>
+                        ETB {fmt(settings.refMinDeposit)}
+                      </div>
                     </div>
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#707070', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                        Maximum cap (ETB)
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        className="enqu-input"
-                        value={settings.refMaxCap}
-                        onChange={e => setSettings(s => ({ ...s, refMaxCap: Math.max(0, parseFloat(e.target.value) || 0) }))}
-                      />
+                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '10px 14px', border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '11.5px', color: '#707070', fontWeight: 600 }}>Maximum cap</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#1b1b1b', marginTop: '4px' }}>
+                        ETB {fmt(settings.refMaxCap)}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '12px', borderTop: '1px solid #f1f1f2', gap: '10px', flexWrap: 'wrap' }}>
-                  <div style={{ fontSize: '12.5px', color: '#707070' }}>Every rule change is logged in the audit trail.</div>
-                  <button type="submit" className="enqu-btn dark" disabled={isSavingSettings}>
-                    {isSavingSettings ? 'Saving...' : 'Save bonus settings'}
-                  </button>
+                <div style={{ fontSize: '12px', color: '#707070', paddingTop: '6px' }}>
+                  🔒 Core signup &amp; referral rules are locked in View-Only mode to protect live onboarding economics.
                 </div>
-              </form>
+              </div>
             </div>
 
             {/* Right Column: Live Preview & Rule Audit Logs */}

@@ -987,9 +987,28 @@ export const apiClient = {
         claimIntervalHours: number;
         windowStart: string | null;
         windowEnd: string | null;
+        minBetEtb?: number;
+        bannerImageUrl?: string;
       }) {
         const adminHeaders = await getAdminAuthHeader();
         const res = await fetch(`${API_BASE}/admin/rewards/drop/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async announceDrop(payload: {
+        target: 'channel' | 'bot' | 'both';
+        title: string;
+        messageText: string;
+        photoUrl?: string;
+        buttonText?: string;
+        pinMessage?: boolean;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/announce`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...adminHeaders },
           body: JSON.stringify(payload)
@@ -1033,17 +1052,18 @@ export const apiClient = {
         }>(res);
       },
 
-      async getAllGamesHistory(params?: { filter?: string; search?: string; page?: number; limit?: number }) {
+      async getAllGamesRounds(params?: { game?: 'bingo' | 'keno'; room?: string; search?: string; page?: number; limit?: number }) {
         const adminHeaders = await getAdminAuthHeader();
         const qs = new URLSearchParams();
-        if (params?.filter) qs.set('filter', params.filter);
+        if (params?.game) qs.set('game', params.game);
+        if (params?.room) qs.set('room', params.room);
         if (params?.search) qs.set('search', params.search);
         if (params?.page) qs.set('page', String(params.page));
         if (params?.limit) qs.set('limit', String(params.limit));
-        const res = await fetch(`${API_BASE}/admin/rewards/all-games-history?${qs.toString()}`, {
+        const res = await fetch(`${API_BASE}/admin/rewards/all-games-rounds?${qs.toString()}`, {
           headers: { ...adminHeaders }
         });
-        return handleResponse<{ success: boolean; kpis: any; items: any[]; pagination: any }>(res);
+        return handleResponse<{ success: boolean; game: 'bingo' | 'keno'; kpis: any; rounds: any[]; pagination: any }>(res);
       }
     }
   },
@@ -1056,9 +1076,23 @@ export const apiClient = {
       return handleResponse<{
         success: boolean;
         active: boolean;
+        state?: 'upcoming' | 'claimable' | 'cooldown' | 'wager_locked';
         canClaim: boolean;
+        serverNow?: string;
         nextClaimAt?: string | null;
-        campaign?: { id: number; title: string; amount: number; claimIntervalHours: number; eligibleGames: string; windowEnd?: string | null };
+        recentWageredEtb?: number;
+        campaign?: {
+          id: number;
+          title: string;
+          amount: number;
+          claimIntervalHours: number;
+          eligibleGames: string;
+          windowStart?: string | null;
+          windowEnd?: string | null;
+          totalClaims?: number;
+          minBetEtb?: number;
+          bannerImageUrl?: string | null;
+        };
       }>(res);
     },
 

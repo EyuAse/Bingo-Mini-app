@@ -10,7 +10,7 @@ export type AdminTab =
   | 'bonus-rewards'
   | 'bonus-drop'
   | 'bonus-grant'
-  | 'bonus-history'
+  | 'all-games-history'
   | 'users'
   | 'bots'
   | 'bot-engine'
@@ -121,6 +121,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       ]
     },
     {
+      id: 'all-games-history',
+      label: 'All Games History',
+      iconPath: IC.cf,
+      directTab: 'all-games-history'
+    },
+    {
       id: 'bot',
       label: 'Bot',
       iconPath: IC.eng,
@@ -153,8 +159,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       subItems: [
         { id: 'bonus-rewards', label: 'Bonus Rules & Wallets', statusTag: 'Live' },
         { id: 'bonus-drop', label: 'All-Users Bonus Drop', statusTag: '10 ETB' },
-        { id: 'bonus-grant', label: 'Grant Bonus (%)', statusTag: '%' },
-        { id: 'bonus-history', label: 'All-Games Bonus History', statusTag: 'Audit' }
+        { id: 'bonus-grant', label: 'Grant Bonus (%)', statusTag: '%' }
       ]
     },
     {

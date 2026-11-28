@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { query, withTransaction } from '../db.ts';
 import { requireAdmin, AuthenticatedRequest } from '../middleware/auth.ts';
 import { io } from '../io.ts';
+import { telegramBotService } from '../services/telegramBotService.ts';
 
 export const adminRewardsRouter = Router();
 
@@ -483,6 +484,8 @@ adminRewardsRouter.get('/drop', requireAdmin, async (_req: AuthenticatedRequest,
         windowStart: c.window_start,
         windowEnd: c.window_end,
         eligibleGames: c.eligible_games || 'all',
+        minBetEtb: parseFloat(c.min_bet_etb || '0'),
+        bannerImageUrl: c.banner_image_url || '',
         totalClaims: parseInt(c.total_claims || '0', 10),
         totalDistributed: parseFloat(c.total_distributed || '0'),
         updatedAt: c.updated_at
@@ -509,9 +512,10 @@ adminRewardsRouter.get('/drop', requireAdmin, async (_req: AuthenticatedRequest,
  */
 adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { title, amount, isActive, claimIntervalHours, windowStart, windowEnd } = req.body;
+    const { title, amount, isActive, claimIntervalHours, windowStart, windowEnd, minBetEtb = 0, bannerImageUrl = '' } = req.body;
     const numAmount = parseFloat(amount);
     const interval = parseInt(claimIntervalHours, 10);
+    const minBet = Math.max(0, parseFloat(minBetEtb) || 0);
 
     if (isNaN(numAmount) || numAmount < 0 || numAmount > 10000) {
       return res.status(400).json({ success: false, error: 'Invalid drop bonus amount (0 - 10,000 ETB)' });
@@ -523,14 +527,15 @@ adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedR
     const cleanTitle = String(title || '10 ETB All-Games Bonus Drop').trim() || '10 ETB All-Games Bonus Drop';
     const winStartVal = windowStart ? new Date(windowStart).toISOString() : null;
     const winEndVal = windowEnd ? new Date(windowEnd).toISOString() : null;
+    const cleanBanner = String(bannerImageUrl || '').trim() || null;
     const adminName = req.user?.fullName || 'Admin';
 
     await query(
       `
       INSERT INTO bonus_drop_campaigns (
-        id, title, amount, is_active, claim_interval_hours, window_start, window_end, eligible_games, created_by, updated_at
+        id, title, amount, is_active, claim_interval_hours, window_start, window_end, eligible_games, min_bet_etb, banner_image_url, created_by, updated_at
       )
-      VALUES (1, $1, $2, $3, $4, $5, $6, 'all', $7, NOW())
+      VALUES (1, $1, $2, $3, $4, $5, $6, 'all', $7, $8, $9, NOW())
       ON CONFLICT (id) DO UPDATE SET
         title = EXCLUDED.title,
         amount = EXCLUDED.amount,
@@ -539,9 +544,11 @@ adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedR
         window_start = EXCLUDED.window_start,
         window_end = EXCLUDED.window_end,
         eligible_games = 'all',
+        min_bet_etb = EXCLUDED.min_bet_etb,
+        banner_image_url = EXCLUDED.banner_image_url,
         updated_at = NOW()
       `,
-      [cleanTitle, numAmount, Boolean(isActive), interval, winStartVal, winEndVal, adminName]
+      [cleanTitle, numAmount, Boolean(isActive), interval, winStartVal, winEndVal, minBet, cleanBanner, adminName]
     );
 
     await query(
@@ -696,16 +703,23 @@ adminRewardsRouter.post('/grant-percent', requireAdmin, async (req: Authenticate
       return res.status(400).json({ success: false, error: 'Please select a player for single-player grant' });
     }
 
-    const baseExpr =
-      basis === 'custom_base'
-        ? `$1::numeric`
-        : basis === 'cash_balance'
-        ? `COALESCE(w.balance, 0)`
-        : `COALESCE((SELECT dr.amount FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved' ORDER BY dr.created_at DESC LIMIT 1), 0)`;
+    const params: any[] = [];
+    let baseExpr: string;
+    if (basis === 'custom_base') {
+      params.push(customBase);
+      baseExpr = `$${params.length}::numeric`;
+    } else if (basis === 'cash_balance') {
+      baseExpr = `COALESCE(w.balance, 0)`;
+    } else {
+      baseExpr = `COALESCE((SELECT dr.amount FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved' ORDER BY dr.created_at DESC LIMIT 1), 0)`;
+    }
 
-    const params: any[] = [basis === 'custom_base' ? customBase : 0, rate, cap];
+    params.push(rate);
+    const rateIdx = params.length;
+    params.push(cap);
+    const capIdx = params.length;
+
     let targetWhere = '';
-
     if (targetMode === 'single') {
       params.push(userId);
       targetWhere = `AND u.id = $${params.length}`;
@@ -724,7 +738,7 @@ adminRewardsRouter.post('/grant-percent', requireAdmin, async (req: Authenticate
           u.telegram_username,
           COALESCE(w.balance, 0) as cash_balance,
           COALESCE(w.bonus, 0) as current_bonus,
-          LEAST($3::numeric, ROUND(((${baseExpr}) * ($2::numeric / 100.0))::numeric, 2)) as grant_amount
+          LEAST($${capIdx}::numeric, ROUND(((${baseExpr}) * ($${rateIdx}::numeric / 100.0))::numeric, 2)) as grant_amount
         FROM users u
         JOIN wallets w ON w.user_id = u.id
         WHERE u.role = 'player'
@@ -759,11 +773,15 @@ adminRewardsRouter.post('/grant-percent', requireAdmin, async (req: Authenticate
     const cleanNote = String(note || 'Percentage Bonus Grant').trim();
 
     const execResult = await withTransaction(async (client) => {
-      const execSql = `
+      const execParams = [...params, tsTag, `${rate}% Bonus (${basis.replace('_', ' ')}): ${cleanNote}`];
+      const tsIdx = params.length + 1;
+      const descIdx = params.length + 2;
+
+      const finalSql = `
         WITH calc AS (
           SELECT
             u.id as user_id,
-            LEAST($3::numeric, ROUND(((${baseExpr}) * ($2::numeric / 100.0))::numeric, 2)) as grant_amount
+            LEAST($${capIdx}::numeric, ROUND(((${baseExpr}) * ($${rateIdx}::numeric / 100.0))::numeric, 2)) as grant_amount
           FROM users u
           JOIN wallets w ON w.user_id = u.id
           WHERE u.role = 'player'
@@ -789,21 +807,15 @@ adminRewardsRouter.post('/grant-percent', requireAdmin, async (req: Authenticate
             'bonus',
             upd.grant_amount,
             upd.new_bonus,
-            'PCT-' || SUBSTRING(upd.user_id::text, 1, 8) || '-' || $4,
+            'PCT-' || SUBSTRING(upd.user_id::text, 1, 8) || '-' || $${tsIdx}::text,
             'completed',
             'percent_bonus',
-            $5
+            $${descIdx}::text
           FROM upd
           RETURNING user_id
         )
         SELECT upd.user_id, upd.balance, upd.new_bonus, upd.grant_amount FROM upd
       `;
-
-      const execParams = [...params, tsTag, `${rate}% Bonus (${basis.replace('_', ' ')}): ${cleanNote}`];
-      // Fix parameter indices for tsTag ($N) and description ($N+1) dynamically
-      const tsIdx = params.length + 1;
-      const descIdx = params.length + 2;
-      const finalSql = execSql.replace("|| $4,", `|| $${tsIdx},`).replace("$5", `$${descIdx}`);
 
       const updRes = await client.query(finalSql, execParams);
       const recipientCount = updRes.rows.length;
@@ -1002,5 +1014,231 @@ adminRewardsRouter.get('/all-games-history', requireAdmin, async (req: Authentic
   } catch (error: any) {
     console.error('❌ [Admin All-Games Bonus History Error]:', error);
     return res.status(500).json({ success: false, error: 'Failed to retrieve all-games bonus history' });
+  }
+});
+
+/**
+ * 12. POST /api/admin/rewards/drop/announce
+ * Posts active or scheduled Bonus Drop promo to Official Channel / Group, Bot Subscribers, or Both.
+ */
+adminRewardsRouter.post('/drop/announce', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const {
+      target = 'both',
+      title,
+      messageText,
+      photoUrl,
+      buttonText = '🎁 Claim Bonus Drop Now',
+      pinMessage = false
+    } = req.body;
+
+    if (!messageText || !String(messageText).trim()) {
+      return res.status(400).json({ success: false, error: 'Announcement message text is required' });
+    }
+
+    const cfg = await telegramBotService.getConfig();
+    if (!cfg.token) {
+      return res.status(400).json({ success: false, error: 'Telegram Bot Token is not configured' });
+    }
+
+    const meRes = await telegramBotService.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const playUrl = `https://t.me/${botUser}/play`;
+    const cleanTitle = String(title || '🎁 10 ETB All-Games Bonus Drop').trim();
+    const cleanText = String(messageText).trim();
+    const cleanPhoto = photoUrl && String(photoUrl).trim() ? String(photoUrl).trim() : undefined;
+
+    if (target === 'channel') {
+      const r = await telegramBotService.broadcast({
+        title: cleanTitle,
+        messageText: cleanText,
+        photoUrl: cleanPhoto,
+        buttonText,
+        buttonUrl: playUrl,
+        targetType: 'channel',
+        targetId: cfg.channelId,
+        pinMessage: Boolean(pinMessage)
+      });
+      return res.json(r);
+    }
+
+    if (target === 'bot') {
+      const r = await telegramBotService.broadcast({
+        title: cleanTitle,
+        messageText: cleanText,
+        photoUrl: cleanPhoto,
+        buttonText,
+        buttonUrl: playUrl,
+        targetType: 'all_users',
+        crossPostChannel: false
+      });
+      return res.json(r);
+    }
+
+    // Both: Bot subscribers + Cross-post to Official Channel/Group
+    const r = await telegramBotService.broadcast({
+      title: cleanTitle,
+      messageText: cleanText,
+      photoUrl: cleanPhoto,
+      buttonText,
+      buttonUrl: playUrl,
+      targetType: 'all_users',
+      crossPostChannel: true,
+      pinMessage: Boolean(pinMessage)
+    });
+    return res.json(r);
+  } catch (error: any) {
+    console.error('❌ [Admin Drop Announce Error]:', error);
+    return res.status(500).json({ success: false, error: error.message || 'Failed to announce bonus drop' });
+  }
+});
+
+/**
+ * 13. GET /api/admin/rewards/all-games-rounds
+ * Dedicated industry-standard All Games History endpoint (separate Bingo game_rounds & Keno keno_rounds).
+ */
+adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const game = String(req.query.game || 'bingo') === 'keno' ? 'keno' : 'bingo';
+    const roomFilter = String(req.query.room || 'all');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 15, 1), 50);
+    const offset = (page - 1) * limit;
+
+    const [bingoKpiRes, kenoKpiRes] = await Promise.all([
+      query(`
+        SELECT
+          COUNT(*) as rounds_count,
+          COALESCE(SUM(total_pot), 0) as total_pot,
+          COALESCE(SUM(platform_fee), 0) as total_fee,
+          COALESCE(SUM(winner_payout), 0) as total_payout
+        FROM game_rounds
+      `),
+      query(`
+        SELECT
+          COUNT(*) as rounds_count,
+          COALESCE(SUM(total_wagered), 0) as total_wagered,
+          COALESCE(SUM(total_payout), 0) as total_payout,
+          COALESCE(SUM(total_bets_count), 0) as total_tickets
+        FROM keno_rounds
+      `)
+    ]);
+
+    const bingoPot = parseFloat(bingoKpiRes.rows[0]?.total_pot || '0');
+    const bingoFee = parseFloat(bingoKpiRes.rows[0]?.total_fee || '0');
+    const bingoPayout = parseFloat(bingoKpiRes.rows[0]?.total_payout || '0');
+    const bingoRounds = parseInt(bingoKpiRes.rows[0]?.rounds_count || '0', 10);
+
+    const kenoWagered = parseFloat(kenoKpiRes.rows[0]?.total_wagered || '0');
+    const kenoPayout = parseFloat(kenoKpiRes.rows[0]?.total_payout || '0');
+    const kenoRounds = parseInt(kenoKpiRes.rows[0]?.rounds_count || '0', 10);
+    const kenoTickets = parseInt(kenoKpiRes.rows[0]?.total_tickets || '0', 10);
+    const kenoGgr = Math.round((kenoWagered - kenoPayout) * 100) / 100;
+
+    const kpis = {
+      bingoRounds,
+      bingoPot,
+      bingoFee,
+      bingoPayout,
+      kenoRounds,
+      kenoWagered,
+      kenoPayout,
+      kenoTickets,
+      kenoGgr,
+      combinedGgr: Math.round((bingoFee + kenoGgr) * 100) / 100
+    };
+
+    if (game === 'bingo') {
+      const conds: string[] = [];
+      const params: any[] = [];
+      if (roomFilter !== 'all') {
+        params.push(roomFilter);
+        conds.push(`room_id = $${params.length}`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        conds.push(`(CAST(round_number AS TEXT) ILIKE $${params.length} OR COALESCE(winner_names::text, '') ILIKE $${params.length} OR COALESCE(room_id, '') ILIKE $${params.length})`);
+      }
+      const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+
+      const [cRes, rRes] = await Promise.all([
+        query(`SELECT COUNT(*) as total FROM game_rounds ${whereSql}`, params),
+        query(
+          `SELECT id, room_id, round_number, phase, drawn_numbers, total_pot, platform_fee, winner_payout, winner_cartelas, winner_names, started_at, ended_at, created_at
+           FROM game_rounds ${whereSql}
+           ORDER BY COALESCE(started_at, created_at) DESC
+           LIMIT ${limit} OFFSET ${offset}`,
+          params
+        )
+      ]);
+
+      const total = parseInt(cRes.rows[0]?.total || '0', 10);
+      return res.json({
+        success: true,
+        game: 'bingo',
+        kpis,
+        rounds: rRes.rows.map(r => ({
+          id: r.id,
+          roundNumber: r.round_number,
+          roomId: r.room_id,
+          phase: r.phase || 'completed',
+          drawnCount: Array.isArray(r.drawn_numbers) ? r.drawn_numbers.length : 0,
+          totalPot: parseFloat(r.total_pot || '0'),
+          platformFee: parseFloat(r.platform_fee || '0'),
+          winnerPayout: parseFloat(r.winner_payout || '0'),
+          winnerNames: Array.isArray(r.winner_names) ? r.winner_names.join(', ') : (r.winner_names || '—'),
+          winnerCartelas: Array.isArray(r.winner_cartelas) ? r.winner_cartelas.join(', ') : (r.winner_cartelas || '—'),
+          timestamp: r.ended_at || r.started_at || r.created_at
+        })),
+        pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
+      });
+    } else {
+      const conds: string[] = [];
+      const params: any[] = [];
+      if (search) {
+        params.push(`%${search}%`);
+        conds.push(`(CAST(round_number AS TEXT) ILIKE $${params.length} OR COALESCE(server_seed_hash, '') ILIKE $${params.length} OR COALESCE(status, '') ILIKE $${params.length})`);
+      }
+      const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+
+      const [cRes, rRes] = await Promise.all([
+        query(`SELECT COUNT(*) as total FROM keno_rounds ${whereSql}`, params),
+        query(
+          `SELECT id, round_number, status, drawn_numbers, server_seed_hash, total_bets_count, total_wagered, total_payout, started_at, settled_at
+           FROM keno_rounds ${whereSql}
+           ORDER BY COALESCE(settled_at, started_at) DESC
+           LIMIT ${limit} OFFSET ${offset}`,
+          params
+        )
+      ]);
+
+      const total = parseInt(cRes.rows[0]?.total || '0', 10);
+      return res.json({
+        success: true,
+        game: 'keno',
+        kpis,
+        rounds: rRes.rows.map(r => {
+          const w = parseFloat(r.total_wagered || '0');
+          const p = parseFloat(r.total_payout || '0');
+          return {
+            id: r.id,
+            roundNumber: r.round_number,
+            status: r.status || 'settled',
+            drawnNumbers: Array.isArray(r.drawn_numbers) ? r.drawn_numbers : [],
+            seedHash: r.server_seed_hash ? `${String(r.server_seed_hash).slice(0, 12)}...` : '—',
+            ticketsCount: parseInt(r.total_bets_count || '0', 10),
+            totalWagered: w,
+            totalPayout: p,
+            houseGgr: Math.round((w - p) * 100) / 100,
+            timestamp: r.settled_at || r.started_at
+          };
+        }),
+        pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
+      });
+    }
+  } catch (error: any) {
+    console.error('❌ [Admin All-Games Rounds Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to retrieve all-games rounds history' });
   }
 });
