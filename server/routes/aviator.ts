@@ -6,7 +6,11 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { query } from '../db.ts';
-import { aviatorEngine } from '../game/AviatorGameEngine.ts';
+import {
+  aviatorEngine,
+  aviatorAvatarForUser,
+  maskAviatorPlayerName
+} from '../game/AviatorGameEngine.ts';
 import { aviatorWalletAdapter } from '../db/AviatorWalletAdapter.ts';
 import { evaluateGameAccess } from '../services/featureFlags.ts';
 import type { AuthUser } from '../middleware/auth.ts';
@@ -94,8 +98,15 @@ router.get('/previous-bets', async (_req, res) => {
 
     const r = roundRes.rows[0];
     const betsRes = await query<any>(
-      `SELECT b.id, b.slot_index, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.status,
-              COALESCE(u.telegram_id::text, u.phone, u.id::text, 'Player') AS player_identifier
+      `SELECT b.id, b.user_id, b.slot_index, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.status,
+              COALESCE(
+                NULLIF(NULLIF(NULLIF(TRIM(u.full_name), ''), 'Telegram User'), 'Player'),
+                NULLIF(TRIM(u.telegram_username), ''),
+                NULLIF(TRIM(u.phone), ''),
+                u.telegram_id::text,
+                b.user_id::text,
+                'Player'
+              ) AS player_identifier
        FROM aviator_bets b
        LEFT JOIN users u ON u.id = b.user_id
        WHERE b.round_id = $1 AND b.status NOT IN ('cancelled', 'refunded')
@@ -104,19 +115,15 @@ router.get('/previous-bets', async (_req, res) => {
       [r.id]
     );
 
-    const bets = betsRes.rows.map((row: any) => {
-      const rawId = String(row.player_identifier || 'Player').replace(/\D/g, '') || String(row.player_identifier || 'Player');
-      const masked = rawId.length >= 2 ? `${rawId.slice(0, 1)}***${rawId.slice(-1)}` : `${rawId}***`;
-      return {
-        id: row.id,
-        av: ['🙂', '#6d3ad0'] as [string, string],
-        nm: masked,
-        bet: parseFloat(row.bet_amount || '0'),
-        x: parseFloat(row.cashout_multiplier || '0'),
-        win: parseFloat(row.payout_amount || '0'),
-        slotIndex: Number(row.slot_index || 0)
-      };
-    });
+    const bets = betsRes.rows.map((row: any) => ({
+      id: row.id,
+      av: aviatorAvatarForUser(String(row.user_id || row.id)),
+      nm: maskAviatorPlayerName(String(row.player_identifier || 'Player')),
+      bet: parseFloat(row.bet_amount || '0'),
+      x: parseFloat(row.cashout_multiplier || '0'),
+      win: parseFloat(row.payout_amount || '0'),
+      slotIndex: Number(row.slot_index || 0)
+    }));
 
     const payload = {
       success: true,
@@ -193,8 +200,15 @@ router.get('/top-bets', async (req, res) => {
 
     const orderCol = metric === 'win' ? 'b.payout_amount' : 'b.cashout_multiplier';
     const bRes = await query<any>(
-      `SELECT b.id, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.created_at,
-              COALESCE(u.telegram_id::text, u.phone, u.id::text, 'Player') AS player_identifier
+      `SELECT b.id, b.user_id, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.created_at,
+              COALESCE(
+                NULLIF(NULLIF(NULLIF(TRIM(u.full_name), ''), 'Telegram User'), 'Player'),
+                NULLIF(TRIM(u.telegram_username), ''),
+                NULLIF(TRIM(u.phone), ''),
+                u.telegram_id::text,
+                b.user_id::text,
+                'Player'
+              ) AS player_identifier
        FROM aviator_bets b
        LEFT JOIN users u ON u.id = b.user_id
        WHERE b.status = 'cashed_out' AND b.created_at >= NOW() - $1::interval
@@ -202,14 +216,10 @@ router.get('/top-bets', async (req, res) => {
        LIMIT 20`,
       [interval]
     );
-    const rows = bRes.rows.map((r: any) => {
-      const rawId = String(r.player_identifier || 'Player').replace(/\D/g, '') || String(r.player_identifier || 'Player');
-      const masked = rawId.length >= 2 ? `${rawId.slice(0, 1)}***${rawId.slice(-1)}` : `${rawId}***`;
-      return {
-        ...r,
-        player_name: masked
-      };
-    });
+    const rows = bRes.rows.map((r: any) => ({
+      ...r,
+      player_name: maskAviatorPlayerName(String(r.player_identifier || 'Player'))
+    }));
     const payload = { success: true, metric, period, rows };
     topBetsCache.set(cacheKey, { data: payload, fetchedAt: now });
     return res.json(payload);

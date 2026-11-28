@@ -68,6 +68,35 @@ const BETS_BROADCAST_COALESCE_MS = 300;
 const MAX_FEED_BROADCAST_ROWS = 60;
 const SETTLEMENT_CONCURRENCY = 8;
 
+const AVIATOR_AVATARS: ReadonlyArray<[string, string]> = [
+  ['😎', '#2563eb'],
+  ['🦊', '#ea580c'],
+  ['🦁', '#ca8a04'],
+  ['🚀', '#9333ea'],
+  ['⚡', '#059669'],
+  ['💎', '#0891b2'],
+  ['🔥', '#dc2626'],
+  ['🦅', '#4f46e5']
+];
+
+export function maskAviatorPlayerName(rawName: string): string {
+  const clean = String(rawName || '').trim().replace(/^@+/, '');
+  if (!clean || clean.toLowerCase() === 'player') return 'P***r';
+  if (clean.length === 1) return `${clean[0]}***`;
+  if (clean.length === 2) return `${clean[0]}***${clean[1]}`;
+  return `${clean[0]}***${clean[clean.length - 1]}`;
+}
+
+export function aviatorAvatarForUser(seed: string): [string, string] {
+  const s = String(seed || 'player');
+  let hash = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return AVIATOR_AVATARS[(hash >>> 0) % AVIATOR_AVATARS.length];
+}
+
 async function runWithConcurrency<T>(
   items: T[],
   limit: number,
@@ -190,8 +219,15 @@ export class AviatorGameEngine extends EventEmitter {
       if (prevRoundRes.rows.length > 0) {
         const pr = prevRoundRes.rows[0];
         const prevBetsRes = await query<any>(
-          `SELECT b.id, b.slot_index, b.bet_amount, b.cashout_multiplier, b.payout_amount,
-                  COALESCE(u.telegram_id::text, u.phone, u.id::text, 'Player') AS player_identifier
+          `SELECT b.id, b.user_id, b.slot_index, b.bet_amount, b.cashout_multiplier, b.payout_amount,
+                  COALESCE(
+                    NULLIF(NULLIF(NULLIF(TRIM(u.full_name), ''), 'Telegram User'), 'Player'),
+                    NULLIF(TRIM(u.telegram_username), ''),
+                    NULLIF(TRIM(u.phone), ''),
+                    u.telegram_id::text,
+                    b.user_id::text,
+                    'Player'
+                  ) AS player_identifier
            FROM aviator_bets b
            LEFT JOIN users u ON u.id = b.user_id
            WHERE b.round_id = $1 AND b.status NOT IN ('cancelled', 'refunded')
@@ -201,8 +237,8 @@ export class AviatorGameEngine extends EventEmitter {
         );
         this.prevFeedSnapshot = prevBetsRes.rows.map((r: any) => ({
           id: r.id,
-          av: ['🙂', '#6d3ad0'] as [string, string],
-          nm: this.maskName(String(r.player_identifier || 'Player')),
+          av: aviatorAvatarForUser(String(r.user_id || r.id)),
+          nm: maskAviatorPlayerName(String(r.player_identifier || 'Player')),
           bet: parseFloat(r.bet_amount || '0'),
           x: parseFloat(r.cashout_multiplier || '0'),
           win: parseFloat(r.payout_amount || '0'),
@@ -645,12 +681,6 @@ export class AviatorGameEngine extends EventEmitter {
     }
   }
 
-  private maskName(name: string): string {
-    const clean = (name || 'Player').trim();
-    if (clean.length <= 2) return `${clean[0] || 'P'}***`;
-    return `${clean[0]}***${clean[clean.length - 1]}`;
-  }
-
   private scheduleBetsBroadcast(immediate: boolean = false, includePrev: boolean = false): void {
     if (this.onlinePlayersCount <= 0) {
       if (this.betsBroadcastTimer) {
@@ -685,8 +715,8 @@ export class AviatorGameEngine extends EventEmitter {
       .slice(0, limit)
       .map((b) => ({
         id: b.id,
-        av: ['🙂', '#6d3ad0'],
-        nm: this.maskName(b.displayName),
+        av: aviatorAvatarForUser(b.userId),
+        nm: maskAviatorPlayerName(b.displayName),
         bet: b.betAmount,
         x: b.cashoutMultiplier || 0,
         win: b.payoutAmount || 0,
