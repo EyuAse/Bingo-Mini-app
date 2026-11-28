@@ -14,6 +14,27 @@ const toLocalInput = (iso: string | null | undefined) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+const formatCountdown = (ms: number): string => {
+  if (ms <= 0) return '00:00:00';
+  const totalSec = Math.floor(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+};
+
+const CRM_SEGMENTS = [
+  { id: 'all', label: 'All Real Players' },
+  { id: 'active_24h', label: 'Active Last 24 Hours' },
+  { id: 'active_7d', label: 'Active Last 7 Days' },
+  { id: 'depositors', label: 'Verified Depositors (≥ 1 Deposit)' },
+  { id: 'deposit_streak_2d', label: '2+ Consecutive Days Depositors' },
+  { id: 'deposit_streak_3d', label: '3+ Consecutive Days VIP Depositors' },
+  { id: 'high_rollers_7d', label: '7-Day High Rollers (≥ 500 ETB)' },
+  { id: 'winback_inactive_7d', label: 'Win-Back Dormant Depositors (7d+)' },
+  { id: 'no_deposit_yet', label: 'Registered, Never Deposited' }
+];
+
 export const BonusDropDesk: React.FC = () => {
   const { showToast } = useApp();
   const [loading, setLoading] = useState(true);
@@ -27,27 +48,62 @@ export const BonusDropDesk: React.FC = () => {
   const [claimIntervalHours, setClaimIntervalHours] = useState<number>(24);
   const [windowStart, setWindowStart] = useState<string>('');
   const [windowEnd, setWindowEnd] = useState<string>('');
-  const [minBetEtb, setMinBetEtb] = useState<number>(0);
+  const [minGamesRequired, setMinGamesRequired] = useState<number>(0);
   const [bannerImageUrl, setBannerImageUrl] = useState<string>('');
   const [stats, setStats] = useState({ totalClaims: 0, totalDistributed: 0, realPlayersCount: 0 });
   const [recentClaims, setRecentClaims] = useState<any[]>([]);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
-  // Instant distribution controls
-  const [instantSegment, setInstantSegment] = useState<'all' | 'active_7d' | 'depositors'>('all');
+  // Instant CRM Segment distribution controls
+  const [instantSegment, setInstantSegment] = useState<string>('all');
+  const [segmentCount, setSegmentCount] = useState<number>(0);
   const [instantAmount, setInstantAmount] = useState<number>(10);
+  const [notifyInBot, setNotifyInBot] = useState<boolean>(true);
 
   // Telegram Drop Ad Broadcaster state
   const [adTarget, setAdTarget] = useState<'both' | 'channel' | 'bot'>('both');
-  const [adHeadline, setAdHeadline] = useState('🎁 10 ETB ALL-GAMES BONUS DROP LIVE!');
-  const [adMessage, setAdMessage] = useState(
-    '🎁 <b>10 ETB FREE BONUS DROP IS LIVE!</b> 🍋🎱\n\n' +
-      '⏳ <b>Limited-Time Claim Window!</b>\n' +
-      '🎮 Usable across <b>ALL GAMES</b> — 75-Ball Bingo &amp; 80-Ball Fast Keno!\n' +
-      '⚡ Open the Mini-App now to watch the live countdown and claim before time runs out!\n\n' +
-      '<i>አሁኑኑ ይግቡና ነፃ 10 ብር ቦነስዎን ይውሰዱ!</i> 👇'
-  );
-  const [adButtonText, setAdButtonText] = useState('🎁 Claim 10 ETB Bonus Now');
+  const [adHeadline, setAdHeadline] = useState('🎁 10 ETB ALL-GAMES BONUS DROP!');
+  const [adMessage, setAdMessage] = useState('');
+  const [adButtonText, setAdButtonText] = useState('🎁 Open Live Countdown & Claim');
   const [adPin, setAdPin] = useState(false);
+
+  const buildSyncedAdText = useCallback(
+    (
+      campTitle: string,
+      amt: number,
+      wStart: string,
+      wEnd: string,
+      claims: number,
+      minGames: number
+    ) => {
+      const now = Date.now();
+      const sMs = wStart ? new Date(wStart).getTime() : 0;
+      const eMs = wEnd ? new Date(wEnd).getTime() : 0;
+      const isUpcoming = sMs > 0 && now < sMs;
+      const statusBadge = isUpcoming ? '⏳ <b>UPCOMING BONUS DROP</b>' : '🔥 <b>BONUS DROP LIVE NOW!</b>';
+      const countdownLine = isUpcoming
+        ? `⏱️ <b>Drops In:</b> <code>${formatCountdown(sMs - now)}</code> (Starts ${new Date(sMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})\n`
+        : eMs > now
+        ? `⏱️ <b>Ends In:</b> <code>${formatCountdown(eMs - now)}</code> (Closes ${new Date(eMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})\n`
+        : '';
+      const unlockLine =
+        minGames > 0
+          ? `🎯 <b>Unlock Rule:</b> Play ${minGames} game(s) in Bingo or Fast Keno\n`
+          : `✨ <b>Free Instant Claim</b> — Tap &amp; Claim!\n`;
+      const socialLine = claims > 0 ? `⚡ <b>${claims.toLocaleString('en-US')}+ players claimed!</b>\n` : '';
+
+      return (
+        `${statusBadge} 🍋🎱\n\n` +
+        `🎁 <b>${campTitle}</b> (+${amt.toFixed(0)} ETB)\n` +
+        countdownLine +
+        socialLine +
+        unlockLine +
+        `🎮 <b>Usable Across ALL GAMES:</b> 75-Ball Bingo &amp; 80-Ball Fast Keno!\n\n` +
+        `<i>አሁኑኑ ይግቡና ነፃ ${amt.toFixed(0)} ብር ቦነስዎን ይውሰዱ!</i> 👇`
+      );
+    },
+    []
+  );
 
   const loadDrop = useCallback(async () => {
     try {
@@ -55,32 +111,55 @@ export const BonusDropDesk: React.FC = () => {
       const res = await apiClient.admin.rewards.getDrop();
       if (res?.success && res.campaign) {
         const c = res.campaign;
-        setTitle(c.title || '10 ETB All-Games Bonus Drop');
-        setAmount(Number(c.amount ?? 10));
-        setInstantAmount(Number(c.amount ?? 10));
+        const t = c.title || '10 ETB All-Games Bonus Drop';
+        const a = Number(c.amount ?? 10);
+        const ws = toLocalInput(c.windowStart);
+        const we = toLocalInput(c.windowEnd);
+        const mg = Number(c.minGamesRequired ?? 0);
+        const tc = Number(c.totalClaims || 0);
+
+        setTitle(t);
+        setAmount(a);
+        setInstantAmount(a);
         setIsActive(Boolean(c.isActive));
         setClaimIntervalHours(Number(c.claimIntervalHours ?? 24));
-        setWindowStart(toLocalInput(c.windowStart));
-        setWindowEnd(toLocalInput(c.windowEnd));
-        setMinBetEtb(Number(c.minBetEtb ?? 0));
+        setWindowStart(ws);
+        setWindowEnd(we);
+        setMinGamesRequired(mg);
         setBannerImageUrl(c.bannerImageUrl || '');
         setStats({
-          totalClaims: Number(c.totalClaims || 0),
+          totalClaims: tc,
           totalDistributed: Number(c.totalDistributed || 0),
           realPlayersCount: Number(res.realPlayersCount || 0)
         });
         setRecentClaims(res.recentClaims || []);
+        setAdHeadline(`🎁 ${t}`);
+        setAdMessage(prev => prev || buildSyncedAdText(t, a, ws, we, tc, mg));
       }
     } catch (err: any) {
       showToast(`❌ ${err.message || 'Failed to load bonus drop'}`);
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, buildSyncedAdText]);
 
   useEffect(() => {
     void loadDrop();
   }, [loadDrop]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    apiClient.admin.rewards
+      .getDropSegmentCount(instantSegment)
+      .then(res => {
+        if (res?.success) setSegmentCount(res.count || 0);
+      })
+      .catch(() => {});
+  }, [instantSegment]);
 
   const handleSaveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,11 +172,12 @@ export const BonusDropDesk: React.FC = () => {
         claimIntervalHours,
         windowStart: windowStart ? new Date(windowStart).toISOString() : null,
         windowEnd: windowEnd ? new Date(windowEnd).toISOString() : null,
-        minBetEtb,
+        minGamesRequired,
         bannerImageUrl
       });
       if (res?.success) {
         showToast('✅ Bonus drop schedule & countdown saved!');
+        setAdMessage(buildSyncedAdText(title, amount, windowStart, windowEnd, stats.totalClaims, minGamesRequired));
         await loadDrop();
       } else {
         showToast(`❌ ${res?.error || 'Failed to save schedule'}`);
@@ -111,7 +191,14 @@ export const BonusDropDesk: React.FC = () => {
 
   const handleInstantDistribute = async () => {
     if (distributing) return;
-    if (!window.confirm(`Distribute ${fmt(instantAmount)} ETB bonus to all eligible players (${instantSegment})? Bots are excluded.`)) {
+    const segLabel = CRM_SEGMENTS.find(s => s.id === instantSegment)?.label || instantSegment;
+    if (
+      !window.confirm(
+        `Distribute ${fmt(instantAmount)} ETB bonus immediately to ${segmentCount.toLocaleString('en-US')} qualifying players (${segLabel})?${
+          notifyInBot ? ' Only those qualifying players will receive a Telegram Bot notification.' : ''
+        }`
+      )
+    ) {
       return;
     }
     try {
@@ -119,7 +206,8 @@ export const BonusDropDesk: React.FC = () => {
       const res = await apiClient.admin.rewards.distributeDrop({
         amount: instantAmount,
         segment: instantSegment,
-        title
+        title,
+        notifyInBot
       });
       if (res?.success) {
         showToast(res.message || '🎉 Bonus drop distributed!');
@@ -146,7 +234,7 @@ export const BonusDropDesk: React.FC = () => {
         title: adHeadline.trim() || title,
         messageText: adMessage.trim(),
         photoUrl: bannerImageUrl.trim() || undefined,
-        buttonText: adButtonText.trim() || `🎁 Claim ${amount} ETB Bonus`,
+        buttonText: adButtonText.trim() || '🎁 Open Live Countdown & Claim',
         pinMessage: adPin
       });
       if (res?.success) {
@@ -161,11 +249,21 @@ export const BonusDropDesk: React.FC = () => {
     }
   };
 
+  // Live preview countdown calculation
+  const previewStartMs = windowStart ? new Date(windowStart).getTime() : 0;
+  const previewEndMs = windowEnd ? new Date(windowEnd).getTime() : 0;
+  const previewUpcoming = previewStartMs > 0 && nowTick < previewStartMs;
+  const previewRemaining = previewUpcoming
+    ? Math.max(0, previewStartMs - nowTick)
+    : previewEndMs > 0
+    ? Math.max(0, previewEndMs - nowTick)
+    : 0;
+
   return (
     <div className="enqu-dashboard-main">
       <EnquDeskHeader
         title="All-Users Bonus Drop"
-        subtitle="Schedule FOMO countdown drops, distribute 10 ETB across all games, and post live ads to Telegram Group & Bot"
+        subtitle="Schedule FOMO countdown drops, target iGaming CRM segments with Bot DM alerts, and post live ads"
         badge="All Games"
       />
 
@@ -190,7 +288,7 @@ export const BonusDropDesk: React.FC = () => {
           <div className="lab">Configured Drop Amount</div>
           <div className="val">ETB {fmt(amount)}</div>
           <div className="tr">
-            <span className="up">All Games</span> {minBetEtb > 0 ? `Unlock: Play ${fmt(minBetEtb)} ETB` : 'Free Instant Claim'}
+            <span className="up">All Games</span> {minGamesRequired > 0 ? `Unlock: Play ${minGamesRequired} game(s)` : 'Free Instant Claim'}
           </div>
         </div>
         <div className="card">
@@ -207,7 +305,7 @@ export const BonusDropDesk: React.FC = () => {
 
       {/* Main 2-Column Layout */}
       <div className="grid g2" style={{ marginBottom: '16px' }}>
-        {/* Left: Schedule & Interval Configuration */}
+        {/* Left: Schedule & Unlock Configuration */}
         <div className="card">
           <h3 style={{ margin: '0 0 14px' }}>Scheduled Claim Window, Countdown &amp; Unlock Rules</h3>
           <form onSubmit={handleSaveSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -355,7 +453,7 @@ export const BonusDropDesk: React.FC = () => {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
-                  Play-to-Unlock Requirement (ETB, 0 = Free)
+                  Games Required to Unlock (0 = Free)
                 </label>
                 <input
                   type="number"
@@ -363,9 +461,22 @@ export const BonusDropDesk: React.FC = () => {
                   step="1"
                   className="enqu-panel-input"
                   style={{ width: '100%', boxSizing: 'border-box' }}
-                  value={minBetEtb}
-                  onChange={e => setMinBetEtb(Math.max(0, parseFloat(e.target.value) || 0))}
+                  value={minGamesRequired}
+                  onChange={e => setMinGamesRequired(Math.max(0, parseInt(e.target.value, 10) || 0))}
                 />
+                <div className="row" style={{ gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+                  {[0, 1, 2, 3, 5].map(g => (
+                    <button
+                      key={g}
+                      type="button"
+                      className="enqu-btn-secondary"
+                      style={{ padding: '3px 8px', fontSize: '11px', background: minGamesRequired === g ? 'var(--ink)' : undefined, color: minGamesRequired === g ? '#fff' : undefined }}
+                      onClick={() => setMinGamesRequired(g)}
+                    >
+                      {g === 0 ? 'Free' : `${g}g`}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--mute)', display: 'block', marginBottom: '4px' }}>
@@ -390,14 +501,60 @@ export const BonusDropDesk: React.FC = () => {
           </form>
         </div>
 
-        {/* Right: Telegram Ad Broadcaster + Instant Distribution */}
+        {/* Right: Live FOMO Card Preview + Telegram Ad Broadcaster + CRM Instant Distribution */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Live FOMO Player Banner Preview (matches GamesPage) */}
+          <div
+            style={{
+              background: 'linear-gradient(135deg, #0b1120 0%, #1e293b 50%, #064e3b 100%)',
+              borderRadius: '18px',
+              padding: '14px 16px',
+              border: '1.5px solid rgba(250, 204, 21, 0.45)',
+              color: '#ffffff'
+            }}
+          >
+            <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 700, marginBottom: '6px' }}>
+              LIVE PLAYER FOMO BANNER PREVIEW
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '10px', fontWeight: 900, padding: '2px 7px', borderRadius: '999px', background: previewUpcoming ? 'rgba(250,204,21,0.18)' : '#ef4444', color: previewUpcoming ? '#facc15' : '#fff' }}>
+                    {previewUpcoming ? '⏳ UPCOMING DROP' : '🔥 LIVE NOW'}
+                  </span>
+                  <span style={{ fontSize: '11px', color: '#86efac', fontWeight: 700 }}>
+                    ⚡ {stats.totalClaims.toLocaleString('en-US')}+ claimed
+                  </span>
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: 800, color: '#facc15', marginTop: '4px' }}>🎁 {title}</div>
+                <div style={{ fontSize: '11.5px', color: '#e2e8f0' }}>
+                  Usable across all games · Bingo &amp; Fast Keno
+                  {minGamesRequired > 0 ? ` · Play ${minGamesRequired} game(s)` : ''}
+                </div>
+              </div>
+              <div style={{ fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 800, color: '#fef08a', background: 'rgba(0,0,0,0.4)', padding: '5px 10px', borderRadius: '8px', border: '1px solid rgba(250,204,21,0.35)' }}>
+                {previewRemaining > 0
+                  ? `${previewUpcoming ? 'DROPS IN' : 'ENDS'} ${formatCountdown(previewRemaining)}`
+                  : 'READY TO CLAIM'}
+              </div>
+            </div>
+          </div>
+
           {/* In-Page Bonus Drop Ad & Telegram Group/Bot Broadcaster */}
           <div className="card">
-            <h3 style={{ margin: '0 0 8px' }}>📢 Post Bonus Drop Ad to Group &amp; Bot</h3>
-            <p style={{ margin: '0 0 12px', fontSize: '12.5px', color: 'var(--mute)' }}>
-              Drive instant FOMO traffic by posting this drop directly to your Telegram Channel/Group and Bot players.
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0 }}>📢 Post Bonus Drop Ad to Group &amp; Bot</h3>
+              <button
+                type="button"
+                className="enqu-btn-secondary"
+                style={{ fontSize: '11.5px', padding: '4px 10px' }}
+                onClick={() =>
+                  setAdMessage(buildSyncedAdText(title, amount, windowStart, windowEnd, stats.totalClaims, minGamesRequired))
+                }
+              >
+                🔄 Sync Countdown into Ad
+              </button>
+            </div>
 
             <div className="row" style={{ gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
               {[
@@ -431,9 +588,9 @@ export const BonusDropDesk: React.FC = () => {
             />
 
             <textarea
-              rows={4}
+              rows={5}
               className="enqu-panel-input"
-              style={{ width: '100%', boxSizing: 'border-box', marginBottom: '8px', fontFamily: 'inherit' }}
+              style={{ width: '100%', boxSizing: 'border-box', marginBottom: '8px', fontFamily: 'inherit', fontSize: '12.5px' }}
               value={adMessage}
               onChange={e => setAdMessage(e.target.value)}
             />
@@ -454,16 +611,21 @@ export const BonusDropDesk: React.FC = () => {
             </div>
           </div>
 
-          {/* Instant All-Users Distribution Card */}
+          {/* Instant CRM Segment Distribution Card */}
           <div className="card d">
-            <h3 style={{ margin: '0 0 6px' }}>⚡ Instant All-Users Distribution</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0 }}>⚡ Instant CRM Segment Distribution</h3>
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#34d399', background: 'rgba(16,185,129,0.16)', padding: '3px 9px', borderRadius: '999px' }}>
+                🎯 {segmentCount.toLocaleString('en-US')} qualifying
+              </span>
+            </div>
             <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#cbd5e1' }}>
-              Credit every real player&apos;s bonus wallet immediately in one atomic transaction.
+              Push bonus immediately to qualifying players only. Non-qualifying users get zero bonus &amp; zero DM.
             </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '8px', marginBottom: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 0.65fr', gap: '8px', marginBottom: '10px' }}>
               <select
                 value={instantSegment}
-                onChange={e => setInstantSegment(e.target.value as any)}
+                onChange={e => setInstantSegment(e.target.value)}
                 style={{
                   padding: '8px 10px',
                   borderRadius: '10px',
@@ -473,9 +635,11 @@ export const BonusDropDesk: React.FC = () => {
                   fontWeight: 600
                 }}
               >
-                <option value="all" style={{ color: '#111' }}>All Real Players ({stats.realPlayersCount})</option>
-                <option value="active_7d" style={{ color: '#111' }}>Active Last 7 Days</option>
-                <option value="depositors" style={{ color: '#111' }}>Verified Depositors</option>
+                {CRM_SEGMENTS.map(seg => (
+                  <option key={seg.id} value={seg.id} style={{ color: '#111' }}>
+                    {seg.label}
+                  </option>
+                ))}
               </select>
               <input
                 type="number"
@@ -493,6 +657,12 @@ export const BonusDropDesk: React.FC = () => {
                 }}
               />
             </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', color: '#e2e8f0', marginBottom: '10px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={notifyInBot} onChange={e => setNotifyInBot(e.target.checked)} />
+              <span>📨 Notify ONLY qualifying recipients in Telegram Bot</span>
+            </label>
+
             <button
               type="button"
               onClick={() => void handleInstantDistribute()}
@@ -508,7 +678,7 @@ export const BonusDropDesk: React.FC = () => {
                 cursor: 'pointer'
               }}
             >
-              {distributing ? 'Distributing...' : `🚀 Distribute ${fmt(instantAmount)} ETB Now`}
+              {distributing ? 'Distributing...' : `🚀 Distribute ${fmt(instantAmount)} ETB to ${segmentCount.toLocaleString('en-US')} Players`}
             </button>
           </div>
         </div>

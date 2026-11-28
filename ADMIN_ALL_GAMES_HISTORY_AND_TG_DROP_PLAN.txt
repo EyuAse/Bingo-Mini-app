@@ -1,0 +1,20 @@
+================================================================================
+LOMI BINGO — ZERO-IMPACT AUDITED PLAN: SEGMENTS, RECIPIENT BOT DMs & ALL GAMES
+Target: staging branch ONLY
+================================================================================
+
+ZERO-IMPACT SAFEGUARDS:
+- ZERO edits to BingoGameEngine.ts, KenoGameEngine.ts, kenoMath.ts,
+  PostgresWalletAdapter.ts, WalletContext.tsx, wallet.ts, admin_transactions.ts,
+  admin.ts, auth.ts, DepositPage.tsx, WithdrawPage.tsx, or other Admin desks.
+- Throttled background Telegram DMs (~25/sec) after DB commit: never blocks
+  HTTP response or Bingo/Keno WebSocket event loop.
+- Consecutive-day deposit streaks use read-only 30-day bounded EAT CTE.
+- GamesPage 00:00:00 auto-flip guarded by single-shot transition key ref.
+
+PHASES:
+- Phase 1: min_games_required migration + 9-segment SQL + segment-count +
+  recipient-only DM batch + date/time/status filters on all-games-rounds.
+- Phase 2: BonusDropDesk, AllGamesHistoryDesk (all 20 Keno balls + time filters),
+  GamesPage (00:00:00 auto-flip + games unlock bar), apiClient.ts.
+- Phase 3: tsc, build, all Bingo/Keno tests, push staging, live verify.

@@ -484,7 +484,7 @@ adminRewardsRouter.get('/drop', requireAdmin, async (_req: AuthenticatedRequest,
         windowStart: c.window_start,
         windowEnd: c.window_end,
         eligibleGames: c.eligible_games || 'all',
-        minBetEtb: parseFloat(c.min_bet_etb || '0'),
+        minGamesRequired: parseInt(c.min_games_required ?? '0', 10),
         bannerImageUrl: c.banner_image_url || '',
         totalClaims: parseInt(c.total_claims || '0', 10),
         totalDistributed: parseFloat(c.total_distributed || '0'),
@@ -512,10 +512,10 @@ adminRewardsRouter.get('/drop', requireAdmin, async (_req: AuthenticatedRequest,
  */
 adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { title, amount, isActive, claimIntervalHours, windowStart, windowEnd, minBetEtb = 0, bannerImageUrl = '' } = req.body;
+    const { title, amount, isActive, claimIntervalHours, windowStart, windowEnd, minGamesRequired = 0, bannerImageUrl = '' } = req.body;
     const numAmount = parseFloat(amount);
     const interval = parseInt(claimIntervalHours, 10);
-    const minBet = Math.max(0, parseFloat(minBetEtb) || 0);
+    const minGames = Math.max(0, parseInt(minGamesRequired, 10) || 0);
 
     if (isNaN(numAmount) || numAmount < 0 || numAmount > 10000) {
       return res.status(400).json({ success: false, error: 'Invalid drop bonus amount (0 - 10,000 ETB)' });
@@ -533,7 +533,7 @@ adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedR
     await query(
       `
       INSERT INTO bonus_drop_campaigns (
-        id, title, amount, is_active, claim_interval_hours, window_start, window_end, eligible_games, min_bet_etb, banner_image_url, created_by, updated_at
+        id, title, amount, is_active, claim_interval_hours, window_start, window_end, eligible_games, min_games_required, banner_image_url, created_by, updated_at
       )
       VALUES (1, $1, $2, $3, $4, $5, $6, 'all', $7, $8, $9, NOW())
       ON CONFLICT (id) DO UPDATE SET
@@ -544,11 +544,11 @@ adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedR
         window_start = EXCLUDED.window_start,
         window_end = EXCLUDED.window_end,
         eligible_games = 'all',
-        min_bet_etb = EXCLUDED.min_bet_etb,
+        min_games_required = EXCLUDED.min_games_required,
         banner_image_url = EXCLUDED.banner_image_url,
         updated_at = NOW()
       `,
-      [cleanTitle, numAmount, Boolean(isActive), interval, winStartVal, winEndVal, minBet, cleanBanner, adminName]
+      [cleanTitle, numAmount, Boolean(isActive), interval, winStartVal, winEndVal, minGames, cleanBanner, adminName]
     );
 
     await query(
@@ -570,13 +570,81 @@ adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedR
   }
 });
 
+function buildSegmentCondition(segment: string): string {
+  switch (segment) {
+    case 'active_24h':
+      return `AND u.updated_at >= NOW() - INTERVAL '24 hours'`;
+    case 'active_7d':
+      return `AND u.updated_at >= NOW() - INTERVAL '7 days'`;
+    case 'depositors':
+      return `AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
+    case 'deposit_streak_2d':
+      return `AND EXISTS (
+        SELECT 1 FROM (
+          SELECT d_day, LAG(d_day) OVER (ORDER BY d_day) AS prev_day
+          FROM (
+            SELECT DISTINCT (dr.created_at AT TIME ZONE 'Africa/Addis_Ababa')::date AS d_day
+            FROM deposit_requests dr
+            WHERE dr.user_id = u.id AND dr.status = 'approved' AND dr.created_at >= NOW() - INTERVAL '30 days'
+          ) days
+        ) s WHERE s.prev_day IS NOT NULL AND s.d_day - s.prev_day = 1
+      )`;
+    case 'deposit_streak_3d':
+      return `AND EXISTS (
+        SELECT 1 FROM (
+          SELECT d_day,
+                 LAG(d_day, 1) OVER (ORDER BY d_day) AS p1,
+                 LAG(d_day, 2) OVER (ORDER BY d_day) AS p2
+          FROM (
+            SELECT DISTINCT (dr.created_at AT TIME ZONE 'Africa/Addis_Ababa')::date AS d_day
+            FROM deposit_requests dr
+            WHERE dr.user_id = u.id AND dr.status = 'approved' AND dr.created_at >= NOW() - INTERVAL '30 days'
+          ) days
+        ) s WHERE s.p1 IS NOT NULL AND s.p2 IS NOT NULL AND s.d_day - s.p1 = 1 AND s.p1 - s.p2 = 1
+      )`;
+    case 'high_rollers_7d':
+      return `AND COALESCE((SELECT SUM(dr.amount) FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved' AND dr.created_at >= NOW() - INTERVAL '7 days'), 0) >= 500`;
+    case 'winback_inactive_7d':
+      return `AND u.updated_at < NOW() - INTERVAL '7 days' AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
+    case 'no_deposit_yet':
+      return `AND NOT EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
+    case 'all':
+    default:
+      return '';
+  }
+}
+
+/**
+ * 8b. GET /api/admin/rewards/drop/segment-count
+ * Live preview of how many real players qualify for a selected CRM segment.
+ */
+adminRewardsRouter.get('/drop/segment-count', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const segment = String(req.query.segment || 'all');
+    const cond = buildSegmentCondition(segment);
+    const cntRes = await query(`
+      SELECT COUNT(*) as total
+      FROM users u
+      JOIN wallets w ON w.user_id = u.id
+      WHERE u.role = 'player'
+        AND (u.is_bot IS NULL OR u.is_bot = false)
+        AND u.full_name NOT LIKE 'Synthetic%'
+        ${cond}
+    `);
+    return res.json({ success: true, segment, count: parseInt(cntRes.rows[0]?.total || '0', 10) });
+  } catch (error: any) {
+    console.error('❌ [Segment Count Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to count segment players' });
+  }
+});
+
 /**
  * 9. POST /api/admin/rewards/drop/distribute
- * Instant set-based SQL distribution to all real players (or segment), excluding bots & Synthetic%.
+ * Instant set-based SQL distribution to qualifying real players, with throttled recipient-only Telegram Bot DM alerts.
  */
 adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { amount = 10, segment = 'all', title = '10 ETB All-Games Bonus Drop' } = req.body;
+    const { amount = 10, segment = 'all', title = '10 ETB All-Games Bonus Drop', notifyInBot = true } = req.body;
     const numAmount = parseFloat(amount);
 
     if (isNaN(numAmount) || numAmount <= 0 || numAmount > 5000) {
@@ -586,19 +654,13 @@ adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: Authentica
     const adminName = req.user?.fullName || 'Admin';
     const cleanTitle = String(title || '10 ETB All-Games Bonus Drop').trim();
     const tsTag = Date.now().toString().slice(-7);
-
-    let segmentCondition = '';
-    if (segment === 'depositors') {
-      segmentCondition = `AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
-    } else if (segment === 'active_7d') {
-      segmentCondition = `AND u.updated_at >= NOW() - INTERVAL '7 days'`;
-    }
+    const segmentCondition = buildSegmentCondition(String(segment || 'all'));
 
     const result = await withTransaction(async (client) => {
       const updatedRes = await client.query(
         `
         WITH eligible AS (
-          SELECT u.id
+          SELECT u.id, u.telegram_id, u.full_name, COALESCE(u.bot_blocked, false) as bot_blocked
           FROM users u
           JOIN wallets w ON w.user_id = u.id
           WHERE u.role = 'player'
@@ -628,12 +690,15 @@ adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: Authentica
           FROM upd
           RETURNING user_id
         )
-        SELECT COUNT(*) as recipient_count FROM tx_ins
+        SELECT e.id as user_id, e.telegram_id, e.full_name, e.bot_blocked, upd.bonus as new_bonus
+        FROM upd
+        JOIN eligible e ON e.id = upd.user_id
         `,
         [numAmount, tsTag, `${cleanTitle} (${numAmount.toFixed(2)} ETB - Usable on Bingo & Fast Keno)`]
       );
 
-      const recipientCount = parseInt(updatedRes.rows[0]?.recipient_count || '0', 10);
+      const recipients = updatedRes.rows;
+      const recipientCount = recipients.length;
       const totalDistributed = Math.round(recipientCount * numAmount * 100) / 100;
 
       if (recipientCount > 0) {
@@ -648,7 +713,7 @@ adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: Authentica
         [adminName, `Distributed ${numAmount.toFixed(2)} ETB (${segment}) to ${recipientCount} real players (Total ${totalDistributed.toFixed(2)} ETB)`]
       );
 
-      return { recipientCount, totalDistributed };
+      return { recipientCount, totalDistributed, recipients };
     });
 
     io.emit('bonus_drop_distributed', {
@@ -657,11 +722,49 @@ adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: Authentica
       recipientCount: result.recipientCount
     });
 
+    // Detached throttled Telegram Bot DM ONLY to qualifying recipients (never blocks HTTP or Bingo/Keno loops)
+    const tgTargets = result.recipients.filter(
+      (r: any) => r.telegram_id && Number(r.telegram_id) > 0 && !r.bot_blocked
+    );
+    if (notifyInBot && tgTargets.length > 0) {
+      void (async () => {
+        try {
+          const cfg = await telegramBotService.getConfig();
+          if (!cfg.token) return;
+          const meRes = await telegramBotService.getMe();
+          const botUser = meRes.result?.username || 'LomiBingobot';
+          const playUrl = `https://t.me/${botUser}/play`;
+
+          for (const rec of tgTargets) {
+            try {
+              const firstName = String(rec.full_name || 'Player').split(' ')[0];
+              const msg =
+                `🎁 <b>${cleanTitle}</b>\n\n` +
+                `Hi <b>${firstName}</b>! You just received <b>+${numAmount.toFixed(2)} ETB</b> in your Bonus Wallet!\n` +
+                `🎮 <b>Usable across ALL GAMES:</b> 75-Ball Bingo &amp; 80-Ball Fast Keno\n` +
+                `💰 <b>New Bonus Balance:</b> ${parseFloat(rec.new_bonus || '0').toFixed(2)} ETB\n\n` +
+                `Tap below to play now and turn your bonus into withdrawable cash! 👇`;
+              await telegramBotService.sendMessage(String(rec.telegram_id), msg, {
+                inlineKeyboard: [[{ text: '🎮 Play Bingo & Keno Now', url: playUrl }]],
+                disablePreview: true
+              });
+            } catch {}
+            // Yield 40ms (~25 msgs/sec) so Telegram rate limits & game WebSockets stay smooth
+            await new Promise(resolve => setTimeout(resolve, 40));
+          }
+          console.log(`📨 [Bonus Drop DM Batch] Notified ${tgTargets.length} qualifying recipients`);
+        } catch (err) {
+          console.warn('⚠️ [Bonus Drop DM Batch Warning]:', err);
+        }
+      })();
+    }
+
     return res.json({
       success: true,
-      message: `🎉 Distributed ${numAmount.toFixed(2)} ETB to ${result.recipientCount.toLocaleString('en-US')} players (Total ${result.totalDistributed.toFixed(2)} ETB)!`,
+      message: `🎉 Distributed ${numAmount.toFixed(2)} ETB to ${result.recipientCount.toLocaleString('en-US')} qualifying players${notifyInBot && tgTargets.length > 0 ? ` (sending Bot DM to ${tgTargets.length} recipients)` : ''}!`,
       recipientCount: result.recipientCount,
-      totalDistributed: result.totalDistributed
+      totalDistributed: result.totalDistributed,
+      botNotifyCount: notifyInBot ? tgTargets.length : 0
     });
   } catch (error: any) {
     console.error('❌ [Admin Rewards Drop Distribute Error]:', error);
@@ -1101,28 +1204,74 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
   try {
     const game = String(req.query.game || 'bingo') === 'keno' ? 'keno' : 'bingo';
     const roomFilter = String(req.query.room || 'all');
+    const timeframe = String(req.query.timeframe || 'all');
+    const statusFilter = String(req.query.status || 'all');
+    const fromParam = typeof req.query.from === 'string' && req.query.from ? req.query.from : '';
+    const toParam = typeof req.query.to === 'string' && req.query.to ? req.query.to : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 15, 1), 50);
     const offset = (page - 1) * limit;
 
+    // Resolve time window bounds
+    let startIso: string | null = null;
+    let endIso: string | null = null;
+    const now = new Date();
+    if (fromParam || toParam) {
+      if (fromParam) startIso = new Date(`${fromParam}T00:00:00.000Z`).toISOString();
+      if (toParam) endIso = new Date(`${toParam}T23:59:59.999Z`).toISOString();
+    } else if (timeframe === 'today') {
+      const start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+      startIso = start.toISOString();
+    } else if (timeframe === '24h') {
+      startIso = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
+    } else if (timeframe === 'week') {
+      startIso = new Date(now.getTime() - 7 * 24 * 3600 * 1000).toISOString();
+    } else if (timeframe === 'month') {
+      startIso = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString();
+    }
+
+    const buildTimeCond = (col: string, pArr: any[]) => {
+      const parts: string[] = [];
+      if (startIso) {
+        pArr.push(startIso);
+        parts.push(`${col} >= $${pArr.length}`);
+      }
+      if (endIso) {
+        pArr.push(endIso);
+        parts.push(`${col} <= $${pArr.length}`);
+      }
+      return parts;
+    };
+
+    const bingoKpiParams: any[] = [];
+    const bingoKpiTime = buildTimeCond('COALESCE(started_at, created_at)', bingoKpiParams);
+    const bingoKpiWhere = bingoKpiTime.length > 0 ? `WHERE ${bingoKpiTime.join(' AND ')}` : '';
+
+    const kenoKpiParams: any[] = [];
+    const kenoKpiTime = buildTimeCond('COALESCE(settled_at, started_at)', kenoKpiParams);
+    const kenoKpiWhere = kenoKpiTime.length > 0 ? `WHERE ${kenoKpiTime.join(' AND ')}` : '';
+
     const [bingoKpiRes, kenoKpiRes] = await Promise.all([
-      query(`
-        SELECT
+      query(
+        `SELECT
           COUNT(*) as rounds_count,
           COALESCE(SUM(total_pot), 0) as total_pot,
           COALESCE(SUM(platform_fee), 0) as total_fee,
           COALESCE(SUM(winner_payout), 0) as total_payout
-        FROM game_rounds
-      `),
-      query(`
-        SELECT
+        FROM game_rounds ${bingoKpiWhere}`,
+        bingoKpiParams
+      ),
+      query(
+        `SELECT
           COUNT(*) as rounds_count,
           COALESCE(SUM(total_wagered), 0) as total_wagered,
           COALESCE(SUM(total_payout), 0) as total_payout,
           COALESCE(SUM(total_bets_count), 0) as total_tickets
-        FROM keno_rounds
-      `)
+        FROM keno_rounds ${kenoKpiWhere}`,
+        kenoKpiParams
+      )
     ]);
 
     const bingoPot = parseFloat(bingoKpiRes.rows[0]?.total_pot || '0');
@@ -1150,11 +1299,16 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
     };
 
     if (game === 'bingo') {
-      const conds: string[] = [];
       const params: any[] = [];
+      const conds: string[] = [...buildTimeCond('COALESCE(started_at, created_at)', params)];
       if (roomFilter !== 'all') {
         params.push(roomFilter);
         conds.push(`room_id = $${params.length}`);
+      }
+      if (statusFilter === 'settled') {
+        conds.push(`phase IN ('ended', 'settled', 'completed')`);
+      } else if (statusFilter === 'active') {
+        conds.push(`phase NOT IN ('ended', 'settled', 'completed')`);
       }
       if (search) {
         params.push(`%${search}%`);
@@ -1194,8 +1348,13 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
         pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
       });
     } else {
-      const conds: string[] = [];
       const params: any[] = [];
+      const conds: string[] = [...buildTimeCond('COALESCE(settled_at, started_at)', params)];
+      if (statusFilter === 'settled') {
+        conds.push(`status = 'settled'`);
+      } else if (statusFilter === 'active') {
+        conds.push(`status != 'settled'`);
+      }
       if (search) {
         params.push(`%${search}%`);
         conds.push(`(CAST(round_number AS TEXT) ILIKE $${params.length} OR COALESCE(server_seed_hash, '') ILIKE $${params.length} OR COALESCE(status, '') ILIKE $${params.length})`);

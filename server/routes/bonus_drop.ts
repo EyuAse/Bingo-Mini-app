@@ -7,7 +7,7 @@ export const bonusDropRouter = Router();
 
 /**
  * GET /api/wallet/bonus-drop/status
- * Non-blocking status check returning live countdown timestamps, claim count, and optional play-to-unlock progress.
+ * Non-blocking status check returning live countdown timestamps, claim count, and optional games-played unlock progress.
  */
 bonusDropRouter.get('/status', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -32,9 +32,9 @@ bonusDropRouter.get('/status', requireAuth, async (req: AuthenticatedRequest, re
     }
 
     const intervalHours = Math.max(0, parseInt(c.claim_interval_hours ?? '24', 10));
-    const minBetEtb = Math.max(0, parseFloat(c.min_bet_etb || '0'));
+    const minGamesRequired = Math.max(0, parseInt(c.min_games_required ?? '0', 10));
 
-    // Upcoming scheduled drop (before window_start) -> show live "DROPS IN HH:MM:SS" tension banner!
+    // Upcoming scheduled drop (before window_start)
     if (winStart !== null && now < winStart) {
       return res.json({
         success: true,
@@ -52,7 +52,7 @@ bonusDropRouter.get('/status', requireAuth, async (req: AuthenticatedRequest, re
           windowStart: c.window_start,
           windowEnd: c.window_end,
           totalClaims: parseInt(c.total_claims || '0', 10),
-          minBetEtb,
+          minGamesRequired,
           bannerImageUrl: c.banner_image_url || null
         }
       });
@@ -83,22 +83,22 @@ bonusDropRouter.get('/status', requireAuth, async (req: AuthenticatedRequest, re
       }
     }
 
-    let recentWageredEtb = 0;
-    if (canClaim && minBetEtb > 0) {
+    let recentGamesPlayed = 0;
+    if (canClaim && minGamesRequired > 0) {
       const sinceIso = lastClaimAt
         ? new Date(lastClaimAt).toISOString()
         : new Date(winStart || now - 24 * 3600 * 1000).toISOString();
-      const wagerRes = await query(
+      const gamesRes = await query(
         `
         SELECT
-          COALESCE((SELECT SUM(ABS(amount)) FROM wallet_transactions WHERE user_id = $1 AND type = 'bet' AND created_at >= $2), 0)
+          (SELECT COUNT(*) FROM game_tickets WHERE user_id = $1 AND created_at >= $2)::int
           +
-          COALESCE((SELECT SUM(bet_amount) FROM keno_tickets WHERE user_id = $1 AND created_at >= $2), 0) AS total_wagered
+          (SELECT COUNT(*) FROM keno_tickets WHERE user_id = $1 AND created_at >= $2)::int AS total_games
         `,
         [userId, sinceIso]
       );
-      recentWageredEtb = parseFloat(wagerRes.rows[0]?.total_wagered || '0');
-      if (recentWageredEtb < minBetEtb) {
+      recentGamesPlayed = parseInt(gamesRes.rows[0]?.total_games || '0', 10);
+      if (recentGamesPlayed < minGamesRequired) {
         canClaim = false;
         state = 'wager_locked';
       }
@@ -111,7 +111,7 @@ bonusDropRouter.get('/status', requireAuth, async (req: AuthenticatedRequest, re
       canClaim,
       serverNow: new Date(now).toISOString(),
       nextClaimAt,
-      recentWageredEtb,
+      recentGamesPlayed,
       campaign: {
         id: c.id,
         title: c.title,
@@ -121,7 +121,7 @@ bonusDropRouter.get('/status', requireAuth, async (req: AuthenticatedRequest, re
         windowStart: c.window_start,
         windowEnd: c.window_end,
         totalClaims: parseInt(c.total_claims || '0', 10),
-        minBetEtb,
+        minGamesRequired,
         bannerImageUrl: c.banner_image_url || null
       }
     });
@@ -185,23 +185,23 @@ bonusDropRouter.post('/claim', requireAuth, async (req: AuthenticatedRequest, re
         }
       }
 
-      const minBetEtb = Math.max(0, parseFloat(c.min_bet_etb || '0'));
-      if (minBetEtb > 0) {
+      const minGamesRequired = Math.max(0, parseInt(c.min_games_required ?? '0', 10));
+      if (minGamesRequired > 0) {
         const sinceIso = lastClaimAt
           ? new Date(lastClaimAt).toISOString()
           : new Date(winStart || now - 24 * 3600 * 1000).toISOString();
-        const wagerRes = await client.query(
+        const gamesRes = await client.query(
           `
           SELECT
-            COALESCE((SELECT SUM(ABS(amount)) FROM wallet_transactions WHERE user_id = $1 AND type = 'bet' AND created_at >= $2), 0)
+            (SELECT COUNT(*) FROM game_tickets WHERE user_id = $1 AND created_at >= $2)::int
             +
-            COALESCE((SELECT SUM(bet_amount) FROM keno_tickets WHERE user_id = $1 AND created_at >= $2), 0) AS total_wagered
+            (SELECT COUNT(*) FROM keno_tickets WHERE user_id = $1 AND created_at >= $2)::int AS total_games
           `,
           [userId, sinceIso]
         );
-        const wagered = parseFloat(wagerRes.rows[0]?.total_wagered || '0');
-        if (wagered < minBetEtb) {
-          throw new Error(`Play at least ${minBetEtb.toFixed(0)} ETB in Bingo or Fast Keno to unlock this drop!`);
+        const gamesPlayed = parseInt(gamesRes.rows[0]?.total_games || '0', 10);
+        if (gamesPlayed < minGamesRequired) {
+          throw new Error(`Play at least ${minGamesRequired} game(s) in Bingo or Fast Keno to unlock this drop!`);
         }
       }
 

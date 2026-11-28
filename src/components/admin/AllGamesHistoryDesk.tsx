@@ -8,6 +8,11 @@ const fmt = (n: number | string) =>
 export const AllGamesHistoryDesk: React.FC = () => {
   const [activeGame, setActiveGame] = useState<'bingo' | 'keno'>('bingo');
   const [roomFilter, setRoomFilter] = useState<'all' | 'room-10' | 'room-20' | 'room-50' | 'room-100'>('all');
+  const [timeframe, setTimeframe] = useState<'today' | '24h' | 'week' | 'month' | 'all'>('all');
+  const [fromDate, setFromDate] = useState<string>('');
+  const [toDate, setToDate] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'settled' | 'active'>('all');
+  const [autoRefresh, setAutoRefresh] = useState<boolean>(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -26,12 +31,16 @@ export const AllGamesHistoryDesk: React.FC = () => {
     combinedGgr: 0
   });
 
-  const loadRounds = useCallback(async () => {
+  const loadRounds = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await apiClient.admin.rewards.getAllGamesRounds({
         game: activeGame,
         room: activeGame === 'bingo' ? roomFilter : undefined,
+        timeframe,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        status: statusFilter,
         search: search.trim() || undefined,
         page,
         limit: 15
@@ -44,37 +53,61 @@ export const AllGamesHistoryDesk: React.FC = () => {
     } catch (err) {
       console.error('Failed to load all games history:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [activeGame, roomFilter, search, page]);
+  }, [activeGame, roomFilter, timeframe, fromDate, toDate, statusFilter, search, page]);
 
   useEffect(() => {
-    void loadRounds();
+    void loadRounds(false);
   }, [loadRounds]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadRounds(true);
+      }
+    }, 15000);
+    return () => clearInterval(id);
+  }, [autoRefresh, loadRounds]);
 
   return (
     <div className="enqu-dashboard-main">
       <EnquDeskHeader
         title="All Games History"
         subtitle="Industry-standard casino round audit across 75-Ball Bingo & 80-Ball Fast Keno"
-        badge="Live Audit"
+        badge={autoRefresh ? 'Live 15s' : 'Live Audit'}
       />
 
-      <div className="top" style={{ marginBottom: '16px' }}>
+      <div className="top" style={{ marginBottom: '16px', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 800, color: 'var(--ink)' }}>
             🎮 All Games History &amp; Round Ledger
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13.5px', color: 'var(--mute)' }}>
-            Dedicated real-time audit of settled Bingo rounds and Provably Fair Fast Keno draws.
+            Dedicated real-time audit of Bingo rounds and Provably Fair 20-ball Fast Keno draws.
           </p>
         </div>
-        <button type="button" className="enqu-btn-secondary" onClick={() => void loadRounds()}>
-          🔄 Refresh Rounds
-        </button>
+        <div className="row" style={{ gap: '8px' }}>
+          <button
+            type="button"
+            className="enqu-btn-secondary"
+            style={{
+              background: autoRefresh ? '#ecfdf5' : undefined,
+              color: autoRefresh ? '#065f46' : undefined,
+              borderColor: autoRefresh ? '#10b981' : undefined
+            }}
+            onClick={() => setAutoRefresh(v => !v)}
+          >
+            {autoRefresh ? '🟢 Live 15s ON' : '⚪ Live 15s OFF'}
+          </button>
+          <button type="button" className="enqu-btn-secondary" onClick={() => void loadRounds(false)}>
+            🔄 Refresh Rounds
+          </button>
+        </div>
       </div>
 
-      {/* 4 Casino KPI Cards */}
+      {/* 4 Casino KPI Cards (scoped to selected time window) */}
       <div className="grid g4" style={{ marginBottom: '16px' }}>
         <div className="card d">
           <div className="lab">Combined Casino GGR</div>
@@ -100,7 +133,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
         </div>
       </div>
 
-      {/* Game Switcher + Filters */}
+      {/* Game Switcher + Time/Date + Status + Search Filters */}
       <div className="card filter-ribbon-card" style={{ marginBottom: '16px', padding: '14px 16px' }}>
         <div className="row" style={{ justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
           <div className="tabs" style={{ margin: 0 }}>
@@ -130,7 +163,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
             type="text"
             placeholder={activeGame === 'bingo' ? 'Search round #, winner, or room...' : 'Search round #, seed hash, or status...'}
             className="enqu-panel-input"
-            style={{ minWidth: '230px', flex: '1 1 260px' }}
+            style={{ minWidth: '220px', flex: '1 1 250px' }}
             value={search}
             onChange={e => {
               setSearch(e.target.value);
@@ -139,36 +172,124 @@ export const AllGamesHistoryDesk: React.FC = () => {
           />
         </div>
 
-        {activeGame === 'bingo' && (
-          <div className="row" style={{ gap: '6px', flexWrap: 'wrap', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--line)' }}>
-            <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mute)', marginRight: '4px' }}>ROOM:</span>
-            {[
-              { id: 'all', label: 'All Rooms' },
-              { id: 'room-10', label: '10 ETB' },
-              { id: 'room-20', label: '20 ETB' },
-              { id: 'room-50', label: '50 ETB' },
-              { id: 'room-100', label: '100 ETB' }
-            ].map(rm => (
+        {/* Date / Timeframe Presets & Custom Date Pickers */}
+        <div className="row" style={{ justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--line)' }}>
+          <div className="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mute)', marginRight: '2px' }}>TIME:</span>
+            {([
+              { id: 'today', label: 'Today' },
+              { id: '24h', label: '24h' },
+              { id: 'week', label: '7 Days' },
+              { id: 'month', label: '30 Days' },
+              { id: 'all', label: 'All Time' }
+            ] as const).map(tf => (
               <button
-                key={rm.id}
+                key={tf.id}
                 type="button"
                 className="enqu-btn-secondary"
                 style={{
                   padding: '4px 10px',
                   fontSize: '12px',
-                  background: roomFilter === rm.id ? 'var(--ink)' : undefined,
-                  color: roomFilter === rm.id ? '#fff' : undefined
+                  background: !fromDate && !toDate && timeframe === tf.id ? 'var(--ink)' : undefined,
+                  color: !fromDate && !toDate && timeframe === tf.id ? '#fff' : undefined
                 }}
                 onClick={() => {
-                  setRoomFilter(rm.id as any);
+                  setFromDate('');
+                  setToDate('');
+                  setTimeframe(tf.id);
                   setPage(1);
                 }}
               >
-                {rm.label}
+                {tf.label}
               </button>
             ))}
           </div>
-        )}
+
+          <div className="date-picker-row row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <input
+              type="date"
+              className="enqu-panel-input"
+              style={{ padding: '4px 8px', fontSize: '12px' }}
+              value={fromDate}
+              onChange={e => {
+                setFromDate(e.target.value);
+                setPage(1);
+              }}
+            />
+            <span style={{ fontSize: '12px', color: 'var(--mute)' }}>→</span>
+            <input
+              type="date"
+              className="enqu-panel-input"
+              style={{ padding: '4px 8px', fontSize: '12px' }}
+              value={toDate}
+              onChange={e => {
+                setToDate(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Status & Room Filters */}
+        <div className="row" style={{ justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--line)' }}>
+          <div className="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mute)', marginRight: '2px' }}>STATUS:</span>
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'settled', label: 'Settled / Ended' },
+              { id: 'active', label: 'Active / Drawing' }
+            ] as const).map(st => (
+              <button
+                key={st.id}
+                type="button"
+                className="enqu-btn-secondary"
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '12px',
+                  background: statusFilter === st.id ? 'var(--ink)' : undefined,
+                  color: statusFilter === st.id ? '#fff' : undefined
+                }}
+                onClick={() => {
+                  setStatusFilter(st.id);
+                  setPage(1);
+                }}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          {activeGame === 'bingo' && (
+            <div className="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mute)', marginRight: '2px' }}>ROOM:</span>
+              {[
+                { id: 'all', label: 'All Rooms' },
+                { id: 'room-10', label: '10 ETB' },
+                { id: 'room-20', label: '20 ETB' },
+                { id: 'room-50', label: '50 ETB' },
+                { id: 'room-100', label: '100 ETB' }
+              ].map(rm => (
+                <button
+                  key={rm.id}
+                  type="button"
+                  className="enqu-btn-secondary"
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: '12px',
+                    background: roomFilter === rm.id ? 'var(--ink)' : undefined,
+                    color: roomFilter === rm.id ? '#fff' : undefined
+                  }}
+                  onClick={() => {
+                    setRoomFilter(rm.id as any);
+                    setPage(1);
+                  }}
+                >
+                  {rm.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Rounds Table */}
@@ -218,7 +339,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
                         <span style={{ fontSize: '11.5px', color: 'var(--mute)' }}>({r.winnerCartelas})</span>
                       </td>
                       <td>
-                        <span className="b ok">{r.phase}</span>
+                        <span className={`b ${r.phase === 'playing' ? 'w' : 'ok'}`}>{r.phase}</span>
                       </td>
                       <td style={{ fontSize: '12px', color: 'var(--mute)' }}>
                         {r.timestamp ? new Date(r.timestamp).toLocaleString() : '—'}
@@ -234,7 +355,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
                 <tr>
                   <th>Round #</th>
                   <th>Tickets</th>
-                  <th>Drawn Balls (20)</th>
+                  <th>Drawn Balls (All 20)</th>
                   <th style={{ textAlign: 'right' }}>Wagered</th>
                   <th style={{ textAlign: 'right' }}>Payout</th>
                   <th style={{ textAlign: 'right' }}>House GGR</th>
@@ -253,7 +374,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
                 ) : rounds.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--mute)' }}>
-                      No Fast Keno rounds recorded yet.
+                      No Fast Keno rounds match this filter.
                     </td>
                   </tr>
                 ) : (
@@ -261,10 +382,35 @@ export const AllGamesHistoryDesk: React.FC = () => {
                     <tr key={r.id}>
                       <td style={{ fontWeight: 800, fontFamily: 'monospace' }}>#{r.roundNumber}</td>
                       <td>{r.ticketsCount}</td>
-                      <td style={{ fontFamily: 'monospace', fontSize: '11.5px', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {Array.isArray(r.drawnNumbers) && r.drawnNumbers.length > 0
-                          ? r.drawnNumbers.slice(0, 10).join(', ') + (r.drawnNumbers.length > 10 ? '…' : '')
-                          : '—'}
+                      <td style={{ whiteSpace: 'normal', minWidth: '270px', maxWidth: '340px' }}>
+                        {Array.isArray(r.drawnNumbers) && r.drawnNumbers.length > 0 ? (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                            {r.drawnNumbers.map((num: number, idx: number) => (
+                              <span
+                                key={`${r.id}-${idx}-${num}`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  minWidth: '22px',
+                                  height: '20px',
+                                  padding: '0 4px',
+                                  borderRadius: '6px',
+                                  background: '#f1f5f9',
+                                  border: '1px solid #cbd5e1',
+                                  fontFamily: 'monospace',
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  color: '#0f172a'
+                                }}
+                              >
+                                {num}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 700 }}>ETB {fmt(r.totalWagered)}</td>
                       <td style={{ textAlign: 'right', color: '#2563eb', fontWeight: 700 }}>ETB {fmt(r.totalPayout)}</td>
@@ -273,7 +419,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
                       </td>
                       <td style={{ fontFamily: 'monospace', fontSize: '11.5px', color: 'var(--mute)' }}>{r.seedHash}</td>
                       <td>
-                        <span className="b ok">{r.status}</span>
+                        <span className={`b ${r.status === 'settled' ? 'ok' : 'w'}`}>{r.status}</span>
                       </td>
                       <td style={{ fontSize: '12px', color: 'var(--mute)' }}>
                         {r.timestamp ? new Date(r.timestamp).toLocaleString() : '—'}

@@ -29,7 +29,7 @@ export const GamesPage: React.FC = () => {
     state?: 'upcoming' | 'claimable' | 'cooldown' | 'wager_locked';
     canClaim: boolean;
     nextClaimAt?: string | null;
-    recentWageredEtb?: number;
+    recentGamesPlayed?: number;
     campaign?: {
       id: number;
       title: string;
@@ -39,12 +39,13 @@ export const GamesPage: React.FC = () => {
       windowStart?: string | null;
       windowEnd?: string | null;
       totalClaims?: number;
-      minBetEtb?: number;
+      minGamesRequired?: number;
       bannerImageUrl?: string | null;
     };
   } | null>(null);
   const [isClaimingDrop, setIsClaimingDrop] = useState<boolean>(false);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const lastAutoRefreshKeyRef = React.useRef<string>('');
 
   useEffect(() => {
     let active = true;
@@ -80,14 +81,38 @@ export const GamesPage: React.FC = () => {
     return () => { active = false; };
   }, [isAuthenticated, user?.id]);
 
-  // 1-second live FOMO countdown ticker when a Bonus Drop banner is active
+  // 1-second live FOMO countdown ticker & single-shot 00:00:00 auto-flip
   useEffect(() => {
-    if (!dropStatus?.active) return;
+    if (!dropStatus?.active || !dropStatus.campaign) return;
     const timer = setInterval(() => {
-      setNowTick(Date.now());
+      const now = Date.now();
+      setNowTick(now);
+
+      const camp = dropStatus.campaign!;
+      const targetStr =
+        dropStatus.state === 'upcoming'
+          ? camp.windowStart
+          : dropStatus.state === 'cooldown'
+          ? dropStatus.nextClaimAt
+          : camp.windowEnd;
+      if (targetStr) {
+        const targetMs = new Date(targetStr).getTime();
+        if (targetMs > 0 && now >= targetMs) {
+          const transitionKey = `${dropStatus.state}:${targetStr}`;
+          if (lastAutoRefreshKeyRef.current !== transitionKey) {
+            lastAutoRefreshKeyRef.current = transitionKey;
+            apiClient.bonusDrop
+              .getStatus()
+              .then(res => {
+                if (res?.success) setDropStatus(res);
+              })
+              .catch(() => {});
+          }
+        }
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [dropStatus?.active]);
+  }, [dropStatus?.active, dropStatus?.state, dropStatus?.nextClaimAt, dropStatus?.campaign]);
 
   const handleClaimBonusDrop = async () => {
     if (isClaimingDrop) return;
@@ -146,9 +171,9 @@ export const GamesPage: React.FC = () => {
           const targetMs = targetTimeStr ? new Date(targetTimeStr).getTime() : 0;
           const remainingMs = targetMs > 0 ? Math.max(0, targetMs - nowTick) : 0;
           const countdownText = targetMs > 0 ? formatCountdown(remainingMs) : '';
-          const minBet = camp.minBetEtb || 0;
-          const wagered = dropStatus.recentWageredEtb || 0;
-          const pct = minBet > 0 ? Math.min(100, Math.round((wagered / minBet) * 100)) : 100;
+          const minGames = camp.minGamesRequired || 0;
+          const gamesPlayed = dropStatus.recentGamesPlayed || 0;
+          const pct = minGames > 0 ? Math.min(100, Math.round((gamesPlayed / minGames) * 100)) : 100;
 
           return (
             <div
@@ -244,13 +269,13 @@ export const GamesPage: React.FC = () => {
                     </button>
                   ) : dropStatus.state === 'wager_locked' ? (
                     <span style={{ fontSize: '11px', fontWeight: 700, color: '#facc15' }}>
-                      {wagered.toFixed(0)}/{minBet.toFixed(0)} ETB played
+                      {gamesPlayed}/{minGames} game(s) played
                     </span>
                   ) : null}
                 </div>
               </div>
 
-              {dropStatus.state === 'wager_locked' && minBet > 0 && (
+              {dropStatus.state === 'wager_locked' && minGames > 0 && (
                 <div style={{ marginTop: '8px', background: 'rgba(255,255,255,0.12)', height: '6px', borderRadius: '999px', overflow: 'hidden' }}>
                   <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #facc15, #22c55e)' }} />
                 </div>

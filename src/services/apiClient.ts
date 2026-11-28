@@ -987,7 +987,7 @@ export const apiClient = {
         claimIntervalHours: number;
         windowStart: string | null;
         windowEnd: string | null;
-        minBetEtb?: number;
+        minGamesRequired?: number;
         bannerImageUrl?: string;
       }) {
         const adminHeaders = await getAdminAuthHeader();
@@ -997,6 +997,14 @@ export const apiClient = {
           body: JSON.stringify(payload)
         });
         return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async getDropSegmentCount(segment: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/segment-count?segment=${encodeURIComponent(segment)}`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; segment: string; count: number }>(res);
       },
 
       async announceDrop(payload: {
@@ -1016,14 +1024,14 @@ export const apiClient = {
         return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
       },
 
-      async distributeDrop(payload: { amount: number; segment: 'all' | 'active_7d' | 'depositors'; title: string }) {
+      async distributeDrop(payload: { amount: number; segment: string; title: string; notifyInBot?: boolean }) {
         const adminHeaders = await getAdminAuthHeader();
         const res = await fetch(`${API_BASE}/admin/rewards/drop/distribute`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...adminHeaders },
           body: JSON.stringify(payload)
         });
-        return handleResponse<{ success: boolean; message?: string; recipientCount?: number; totalDistributed?: number; error?: string }>(res);
+        return handleResponse<{ success: boolean; message?: string; recipientCount?: number; totalDistributed?: number; botNotifyCount?: number; error?: string }>(res);
       },
 
       async grantPercent(payload: {
@@ -1052,11 +1060,25 @@ export const apiClient = {
         }>(res);
       },
 
-      async getAllGamesRounds(params?: { game?: 'bingo' | 'keno'; room?: string; search?: string; page?: number; limit?: number }) {
+      async getAllGamesRounds(params?: {
+        game?: 'bingo' | 'keno';
+        room?: string;
+        timeframe?: string;
+        from?: string;
+        to?: string;
+        status?: string;
+        search?: string;
+        page?: number;
+        limit?: number;
+      }) {
         const adminHeaders = await getAdminAuthHeader();
         const qs = new URLSearchParams();
         if (params?.game) qs.set('game', params.game);
         if (params?.room) qs.set('room', params.room);
+        if (params?.timeframe) qs.set('timeframe', params.timeframe);
+        if (params?.from) qs.set('from', params.from);
+        if (params?.to) qs.set('to', params.to);
+        if (params?.status) qs.set('status', params.status);
         if (params?.search) qs.set('search', params.search);
         if (params?.page) qs.set('page', String(params.page));
         if (params?.limit) qs.set('limit', String(params.limit));
@@ -1080,7 +1102,7 @@ export const apiClient = {
         canClaim: boolean;
         serverNow?: string;
         nextClaimAt?: string | null;
-        recentWageredEtb?: number;
+        recentGamesPlayed?: number;
         campaign?: {
           id: number;
           title: string;
@@ -1090,7 +1112,7 @@ export const apiClient = {
           windowStart?: string | null;
           windowEnd?: string | null;
           totalClaims?: number;
-          minBetEtb?: number;
+          minGamesRequired?: number;
           bannerImageUrl?: string | null;
         };
       }>(res);
