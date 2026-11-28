@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import { gameEngine } from '../game/BingoGameEngine.ts';
+import { checkIfUserSuspended } from '../middleware/auth.ts';
 
 // Single Active Device Session Registry: userId -> { socketId, connectedAt }
 const activeUserSessions = new Map<string, { socketId: string; connectedAt: number }>();
@@ -57,6 +58,14 @@ export function setupGameSockets(io: Server) {
 
         authUserId = userId;
         socket.join(`user_${userId}`);
+        void checkIfUserSuspended(userId).then((susp) => {
+          if (susp.suspended) {
+            socket.emit('user_account_suspended', {
+              userId,
+              reason: susp.reason || 'Suspended by compliance.'
+            });
+          }
+        });
         // Check for Disconnect Protection wins that occurred while offline
         const unackedWins = gameEngine.getUnacknowledgedWins(userId);
         if (unackedWins && unackedWins.length > 0) {
@@ -199,6 +208,23 @@ export function setupGameSockets(io: Server) {
           });
           socket.disconnect(true);
           return;
+        }
+        if (userId) {
+          const susp = await checkIfUserSuspended(userId);
+          if (susp.suspended) {
+            const errRes = {
+              success: false,
+              code: 'ACCOUNT_SUSPENDED',
+              error: `Account suspended: ${susp.reason || 'Suspended by compliance.'}`
+            };
+            if (callback) callback(errRes);
+            else socket.emit('buy_ticket_response', errRes);
+            socket.emit('user_account_suspended', {
+              userId,
+              reason: susp.reason || 'Suspended by compliance.'
+            });
+            return;
+          }
         }
         const result = await gameEngine.handleBuyTicket(
           userId,

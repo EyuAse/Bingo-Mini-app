@@ -1,7 +1,14 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { query, withTransaction } from '../db.ts';
-import { generateToken, requireAuth, AuthenticatedRequest } from '../middleware/auth.ts';
+import {
+  generateToken,
+  requireAuth,
+  AuthenticatedRequest,
+  markUserSuspended,
+  markUserActive
+} from '../middleware/auth.ts';
 import { io } from '../io.ts';
 
 const router = Router();
@@ -231,6 +238,12 @@ router.post('/telegram', async (req, res) => {
     };
 
     const token = generateToken(authUser);
+    const tgStatus = userRow.status || 'active';
+    if (tgStatus === 'suspended' || tgStatus === 'banned') {
+      markUserSuspended(userRow.id, userRow.suspend_reason || 'Account suspended by compliance.', userRow.telegram_id, userRow.phone);
+    } else {
+      markUserActive(userRow.id, userRow.telegram_id, userRow.phone);
+    }
 
     return res.json({
       success: true,
@@ -247,6 +260,8 @@ router.post('/telegram', async (req, res) => {
         avatar: userRow.avatar || '👤',
         photoUrl: userRow.photo_url,
         role: userRow.role,
+        status: tgStatus,
+        suspendReason: userRow.suspend_reason || null,
         referralCode: userRow.referral_code,
         attachedAccounts: userRow.attached_accounts || [],
         createdAt: userRow.created_at
@@ -363,6 +378,8 @@ router.post('/register', async (req, res) => {
         phone: result.user.phone,
         fullName: result.user.full_name,
         role: result.user.role,
+        status: result.user.status || 'active',
+        suspendReason: result.user.suspend_reason || null,
         createdAt: result.user.created_at
       },
       wallet: {
@@ -417,6 +434,17 @@ router.post('/login', async (req, res) => {
       role: userRow.role as 'player' | 'cashier' | 'admin'
     };
 
+    try {
+      await query(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [userRow.id]);
+    } catch {}
+
+    const loginStatus = userRow.status || 'active';
+    if (loginStatus === 'suspended' || loginStatus === 'banned') {
+      markUserSuspended(userRow.id, userRow.suspend_reason || 'Account suspended by compliance.', userRow.telegram_id, userRow.phone);
+    } else {
+      markUserActive(userRow.id, userRow.telegram_id, userRow.phone);
+    }
+
     const token = generateToken(authUser);
 
     return res.json({
@@ -430,7 +458,9 @@ router.post('/login', async (req, res) => {
         phone: userRow.phone,
         avatar: userRow.avatar || '👤',
         photoUrl: userRow.photo_url,
-        role: userRow.role
+        role: userRow.role,
+        status: loginStatus,
+        suspendReason: userRow.suspend_reason || null
       },
       wallet: {
         balance: parseFloat(userRow.balance || '0'),
@@ -464,6 +494,12 @@ router.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
     }
 
     const userRow = userRes.rows[0];
+    const meStatus = userRow.status || 'active';
+    if (meStatus === 'suspended' || meStatus === 'banned') {
+      markUserSuspended(userRow.id, userRow.suspend_reason || 'Account suspended by compliance.', userRow.telegram_id, userRow.phone);
+    } else {
+      markUserActive(userRow.id, userRow.telegram_id, userRow.phone);
+    }
     return res.json({
       success: true,
       user: {
@@ -477,6 +513,8 @@ router.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
         avatar: userRow.avatar || '👤',
         photoUrl: userRow.photo_url,
         role: userRow.role,
+        status: meStatus,
+        suspendReason: userRow.suspend_reason || null,
         attachedAccounts: userRow.attached_accounts || [],
         createdAt: userRow.created_at
       },
@@ -555,6 +593,8 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
         avatar: userRow.avatar || '👤',
         photoUrl: userRow.photo_url,
         role: userRow.role,
+        status: userRow.status || 'active',
+        suspendReason: userRow.suspend_reason || null,
         attachedAccounts: userRow.attached_accounts || [],
         createdAt: userRow.created_at
       },
@@ -567,6 +607,63 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
   } catch (error: any) {
     console.error('❌ [Auth Update Profile Error]:', error);
     return res.status(500).json({ success: false, error: error.message || 'Failed to update profile' });
+  }
+});
+
+/**
+ * Unblocked Account Status Check
+ * Direct Neon DB read to verify if account is active or suspended without HTTP 403 blocking
+ */
+router.get('/status', async (req, res) => {
+  try {
+    let userId: string | null = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.decode(authHeader.split(' ')[1]) as any;
+        if (decoded && decoded.id) {
+          userId = String(decoded.id);
+        }
+      } catch {}
+    }
+
+    if (!userId && req.query.userId) {
+      userId = String(req.query.userId);
+    }
+
+    if (!userId) {
+      return res.status(400).json({ success: false, error: 'User identifier required' });
+    }
+
+    const userRes = await query(
+      `SELECT id, status, suspend_reason, telegram_id, phone FROM users
+       WHERE id::text = $1 OR telegram_id::text = $1 OR phone = $1
+       LIMIT 1`,
+      [userId]
+    );
+
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+
+    const row = userRes.rows[0];
+    const isSuspended = row.status === 'suspended' || row.status === 'banned';
+
+    if (isSuspended) {
+      markUserSuspended(row.id, row.suspend_reason || 'Account suspended by compliance.', row.telegram_id, row.phone);
+    } else {
+      markUserActive(row.id, row.telegram_id, row.phone);
+    }
+
+    return res.json({
+      success: true,
+      userId: row.id,
+      status: row.status || 'active',
+      isSuspended,
+      suspendReason: row.suspend_reason || null
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'Status check failed' });
   }
 });
 

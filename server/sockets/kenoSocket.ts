@@ -12,7 +12,7 @@ import { ProvablyFairKeno } from '../game/provablyFair.ts';
 import { query } from '../db.ts';
 import { postgresWalletAdapter } from '../db/PostgresWalletAdapter.ts';
 import { evaluateGameAccess } from '../services/featureFlags.ts';
-import type { AuthUser } from '../middleware/auth.ts';
+import { checkIfUserSuspended, type AuthUser } from '../middleware/auth.ts';
 
 const KENO_ROOM = 'keno_room';
 const JWT_SECRET = process.env.JWT_SECRET || 'lomi_bingo_super_secret_production_key_2026_et';
@@ -100,6 +100,7 @@ export function setupKenoSockets(io: SocketIOServer, engine: KenoGameEngine): vo
 
     if (currentUserId) {
       socket.join(`user:${currentUserId}`);
+      socket.join(`user_${currentUserId}`);
     }
 
     const bindAuthenticatedUser = (token?: string, fallbackUserId?: string) => {
@@ -108,20 +109,39 @@ export function setupKenoSockets(io: SocketIOServer, engine: KenoGameEngine): vo
         verifiedUser = decoded;
         if (currentUserId && currentUserId !== decoded.id) {
           socket.leave(`user:${currentUserId}`);
+          socket.leave(`user_${currentUserId}`);
         }
         currentUserId = decoded.id;
         socket.join(`user:${currentUserId}`);
+        socket.join(`user_${currentUserId}`);
         return;
       }
       if (!verifiedUser && fallbackUserId && fallbackUserId !== currentUserId) {
-        if (currentUserId) socket.leave(`user:${currentUserId}`);
+        if (currentUserId) {
+          socket.leave(`user:${currentUserId}`);
+          socket.leave(`user_${currentUserId}`);
+        }
         currentUserId = fallbackUserId;
         socket.join(`user:${currentUserId}`);
+        socket.join(`user_${currentUserId}`);
       }
+    };
+
+    const emitSuspendedIfBlocked = (uid?: string) => {
+      if (!uid) return;
+      void checkIfUserSuspended(uid).then((susp) => {
+        if (susp.suspended) {
+          socket.emit('user_account_suspended', {
+            userId: uid,
+            reason: susp.reason || 'Suspended by compliance.'
+          });
+        }
+      });
     };
 
     socket.on('keno:join', async (data?: { userId?: string; token?: string }) => {
       bindAuthenticatedUser(data?.token, data?.userId);
+      emitSuspendedIfBlocked(verifiedUser?.id || currentUserId);
 
       await socket.join(KENO_ROOM);
       syncWatcherCount();
@@ -152,6 +172,7 @@ export function setupKenoSockets(io: SocketIOServer, engine: KenoGameEngine): vo
 
     socket.on('identify_user', (data?: { userId?: string; token?: string }) => {
       bindAuthenticatedUser(data?.token, data?.userId);
+      emitSuspendedIfBlocked(verifiedUser?.id || currentUserId);
     });
 
     socket.on(
@@ -183,6 +204,17 @@ export function setupKenoSockets(io: SocketIOServer, engine: KenoGameEngine): vo
           }
 
           const targetUserId = verifiedUser.id;
+          const susp = await checkIfUserSuspended(targetUserId);
+          if (susp.suspended) {
+            const msg = `Account suspended: ${susp.reason || 'Suspended by compliance.'}`;
+            reply({ success: false, code: 'ACCOUNT_SUSPENDED', error: msg });
+            socket.emit('user_account_suspended', {
+              userId: targetUserId,
+              reason: susp.reason || 'Suspended by compliance.'
+            });
+            return;
+          }
+
           const access = await evaluateGameAccess('fast-keno', targetUserId, verifiedUser.telegramId);
           if (!access.playable) {
             reply({ success: false, error: access.reason || 'Fast Keno is currently unavailable' });

@@ -49,7 +49,7 @@ async function fetchWithRetry(url: string, options?: RequestInit, retries = 3, d
   return fetch(url, options);
 }
 
-async function getAdminAuthHeader(): Promise<Record<string, string>> {
+export async function getAdminAuthHeader(): Promise<Record<string, string>> {
   if (typeof window === 'undefined') return {};
   let token = localStorage.getItem('lomi_admin_token');
   if (!token) {

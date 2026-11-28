@@ -14,6 +14,7 @@ import { checkDbConnection } from './db.ts';
 import authRouter from './routes/auth.ts';
 import walletRouter from './routes/wallet.ts';
 import adminRouter from './routes/admin.ts';
+import { adminPlayersRouter } from './routes/admin_players.ts';
 import telegramBotRouter from './routes/telegramBot.ts';
 import kenoRouter from './routes/keno.ts';
 import { setupGameSockets } from './sockets/gameSocket.ts';
@@ -311,6 +312,7 @@ const walletLimiter = rateLimit({
 // Mount Routes with Rate Limiting
 app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/wallet', walletLimiter, walletRouter);
+app.use('/api/admin/players', adminPlayersRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/admin/telegram', telegramBotRouter);
 app.use('/api/telegram', telegramBotRouter);
