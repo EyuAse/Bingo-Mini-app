@@ -3,33 +3,47 @@ import { useAdmin } from '../context/AdminContext.tsx';
 import { useApp } from '../context/AppContext.tsx';
 import { AdminPINModal } from '../components/admin/AdminPINModal.tsx';
 import { AdminSidebar, AdminTab } from '../components/admin/AdminSidebar.tsx';
-import { AdminBottomNav } from '../components/admin/AdminBottomNav.tsx';
 import { DashboardOverview } from '../components/admin/DashboardOverview.tsx';
 import { CashierDesk } from '../components/admin/CashierDesk.tsx';
 import { CashFlowAnalytics } from '../components/admin/CashFlowAnalytics.tsx';
 import { PlayerAccountsDesk } from '../components/admin/PlayerAccountsDesk.tsx';
-import { BotsSimulatorDesk } from '../components/admin/BotsSimulatorDesk.tsx';
 import { BotAccountsDesk } from '../components/admin/BotAccountsDesk.tsx';
 import { CartelasDesk } from '../components/admin/CartelasDesk.tsx';
+import { KenoAdminDesk } from '../components/admin/KenoAdminDesk.tsx';
 import { TelegramBotDesk } from '../components/admin/TelegramBotDesk.tsx';
 import { BotEngineControllerDesk } from '../components/admin/BotEngineControllerDesk.tsx';
-import { KenoAdminDesk } from '../components/admin/KenoAdminDesk.tsx';
-import '../styles/admin.css';
+import '../styles/admin-enqu.css';
+
+const TAB_TITLES: Record<AdminTab, string> = {
+  overview: '📊 Dashboard',
+  cashflow: '📈 Cash Flow & Revenue',
+  cashier: '📥 Cashier Queue',
+  users: '👥 Player Accounts',
+  'bot-engine': '🎚️ Bot Engine (0-50)',
+  bots: '🤖 200 Bot Accounts',
+  cartelas: '🗂️ 400 Cartelas',
+  'keno-dashboard': '🎱 Keno Dashboard',
+  'keno-ledger': '🎟️ Keno Rounds & Tickets',
+  'telegram-bot': '📢 Telegram Bot & Ads'
+};
 
 export const AdminPage: React.FC = () => {
-  const { isAuthenticated, isSidebarCollapsed } = useAdmin();
+  const { isAuthenticated, isSidebarCollapsed, toggleSidebar } = useAdmin();
   const { showToast } = useApp();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  // If not authenticated, render the PIN lock guard
+  // Full-bleed Enqu tabs manage their own .top bar (with sidebar reopen toggle).
+  // Remaining desks gain Enqu headers in Phases 3 & 4 while keeping full desktop nav in Phase 2.
+  const isEnquTab = activeTab === 'keno-dashboard' || activeTab === 'keno-ledger';
+
   if (!isAuthenticated) {
     return <AdminPINModal />;
   }
 
   return (
-    <div className="admin-layout-shell">
-      {/* 1. Modern Collapsible Sidebar */}
+    <div className={`admin-layout-shell ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      {/* 1. Enqu Hierarchical Tree Sidebar (Desktop Collapsible + Mobile Slide-Over Drawer) */}
       <AdminSidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -39,190 +53,202 @@ export const AdminPage: React.FC = () => {
 
       {/* 2. Admin Content Viewport */}
       <div className={`admin-main-viewport ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-        {/* Top Header Bar matching Reference UI */}
-        <header className="admin-viewport-header-light">
-          <div className="viewport-header-left-light">
+        {/* Universal Mobile Topbar (< 1024px) */}
+        <header className="admin-mobile-global-topbar">
+          <div className="admin-mobile-topbar-left">
             <button
-              className="admin-mobile-toggle-light"
+              type="button"
+              className="admin-mobile-hamburger-btn"
               onClick={() => setIsMobileSidebarOpen(true)}
-              title="Open Navigation"
+              aria-label="Open Navigation Drawer"
             >
-              <i className="fa-solid fa-bars"></i>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
             </button>
-            <div className="viewport-page-title-box">
-              <h2 className="viewport-page-main-heading">
-                <i className="fa-solid fa-bolt-lightning header-gold-bolt"></i>
-                {activeTab === 'overview' && 'Dashboard & Operations Desk'}
-                {activeTab === 'cashier' && 'Cashier Approvals & Settlement Queue'}
-                {activeTab === 'cashflow' && 'Cash Flow & Revenue Analytics'}
-                {activeTab === 'users' && 'Player Accounts & Wallets Directory'}
-                {activeTab === 'bots' && '200 Bot Player Accounts & Wallets'}
-                {activeTab === 'bot-engine' && 'Room 10 Dynamic Bot Engine (0-50 Control Desk)'}
-                {activeTab === 'keno-dashboard' && 'Fast Keno Live Control & Rollout Desk'}
-                {activeTab === 'keno-ledger' && 'Fast Keno Rounds & Tickets Ledger'}
-                {activeTab === 'cartelas' && '400 Serial Cartela Cards Library'}
-                {activeTab === 'telegram-bot' && 'Telegram Bot & Ads Broadcast Center'}
-              </h2>
-              <p className="viewport-page-amharic-sub">
-                {activeTab === 'cashier' && 'ተወራራጅ ክፍያዎችን ያጽድቁ እና ገንዘቦችን በቀጥታ ባንክ ይላኩ'}
-                {activeTab === 'overview' && 'የቀጥታ ጨዋታዎችን፣ የኮሚሽን ትርፍን እና የክፍያዎችን ፍሰት ይቆጣጠሩ'}
-                {activeTab === 'cashflow' && 'የቀን ተቀማጭ፣ የክፍያ ወጪ እና የተጣራ የሎሚ ቢንጎ ገቢ ዝርዝር'}
-                {activeTab === 'users' && 'የተመዘገቡ ተጫዋቾች፣ የዋሌት ቀሪ ሂሳብ እና የቦነስ ማበረታቻዎች'}
-                {activeTab === 'bots' && 'እውነተኛ የውሂብ ጎታ ያላቸው 200 የቦቶች ዋሌቶች፣ ራስ-ሰር ተወራራጅነት እና የቀጥታ አሸናፊነት መዝገብ'}
-                {activeTab === 'bot-engine' && 'የክፍል 10 ተለዋዋጭ ቦቶች ቁጥጥር ማዕከል - ከ 0 እስከ 50 ቦቶች በቀጥታ ያስተካክሉ'}
-                {activeTab === 'keno-dashboard' && 'የፈጣን ኬኖ ዙሮችን፣ የዋጋ ገቢን እና የካናሪ/ቀጥታ ማስጀመሪያ ቅንብሮችን ይቆጣጠሩ'}
-                {activeTab === 'keno-ledger' && 'የተጫወቱ ኬኖ ቲኬቶች፣ የተመረጡ ቁጥሮች እና የእያንዳንዱ ዙር ውጤቶች'}
-                {activeTab === 'cartelas' && '400 የቢንጎ ካርቴላ ካርዶች ቤተ-መጽሐፍት'}
-                {activeTab === 'telegram-bot' && 'የቴሌግራም ቦት ማስተዋወቂያ፣ የቻናል ልጥፎች እና የተጠቃሚዎች ማስታወቂያ ማዕከል'}
-              </p>
+            <div className="admin-mobile-brand-group">
+              <span className="admin-mobile-brand-title">Lomi Bingo</span>
+              <span className="admin-mobile-desk-badge">{TAB_TITLES[activeTab]}</span>
             </div>
           </div>
 
-          <div className="viewport-header-right-light">
-            {/* Language Switcher Pill */}
-            <div className="admin-lang-pill-light">
-              <span className="lang-flag-icon">🇪🇹</span>
-              <span className="lang-text-amharic">አማ</span>
-              <i className="fa-solid fa-chevron-down lang-chevron-down"></i>
-            </div>
-
-            {/* Notification Bell with Badge */}
-            <button
-              type="button"
-              className="admin-bell-btn-light"
-              onClick={() => showToast('🔔 12 Pending Action items')}
-              title="Notifications"
-            >
-              <i className="fa-regular fa-bell"></i>
-              <span className="bell-red-badge">12</span>
-            </button>
-
-            {/* Admin Profile Pill */}
-            <div className="admin-profile-pill-light">
-              <div className="profile-crown-icon">
-                <i className="fa-solid fa-crown gold"></i>
-              </div>
-              <div className="profile-text-group">
-                <strong className="profile-name">Admin</strong>
-                <span className="profile-role">Super Admin</span>
-              </div>
+          <div className="admin-mobile-topbar-right">
+            <div className="admin-mobile-profile-avatar" title="Super Admin">
+              <i className="fa-solid fa-crown gold" style={{ fontSize: '11px', color: '#f59e0b' }}></i>
             </div>
           </div>
         </header>
 
-        {/* Quick Tab Switcher Ribbon (Instant 1-Click Access on all devices) */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '10px 1.5rem',
-          backgroundColor: '#ffffff',
-          borderBottom: '1px solid #e2e8f0',
-          overflowX: 'auto',
-          WebkitOverflowScrolling: 'touch',
-          scrollbarWidth: 'none'
-        }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>
-            Quick Nav:
-          </span>
-          {[
-            { id: 'overview', label: '📊 Dashboard' },
-            { id: 'bot-engine', label: '🎚️ Bot Engine (0-50)', highlight: true },
-            { id: 'keno-dashboard', label: '🎱 Keno Control' },
-            { id: 'keno-ledger', label: '🎫 Keno Ledger' },
-            { id: 'cashier', label: '📥 Cashier Queue' },
-            { id: 'cashflow', label: '⚖️ Cash Flow' },
-            { id: 'users', label: '👥 Players' },
-            { id: 'bots', label: '🤖 200 Bots' },
-            { id: 'telegram-bot', label: '📢 Telegram Bot' },
-            { id: 'cartelas', label: '🗂️ 400 Cards' }
-          ].map(t => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id as AdminTab)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 14px',
-                borderRadius: '20px',
-                border: activeTab === t.id
-                  ? '2px solid #10b981'
-                  : (t.highlight ? '1px dashed #10b981' : '1px solid #e2e8f0'),
-                backgroundColor: activeTab === t.id
-                  ? '#ecfdf5'
-                  : (t.highlight ? '#f0fdf4' : '#f8fafc'),
-                color: activeTab === t.id
-                  ? '#065f46'
-                  : (t.highlight ? '#047857' : '#334155'),
-                fontSize: '0.8125rem',
-                fontWeight: activeTab === t.id || t.highlight ? 700 : 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              {t.label}
-              {t.highlight && activeTab !== 'bot-engine' && (
-                <span style={{
-                  backgroundColor: '#10b981',
-                  color: '#ffffff',
-                  fontSize: '0.625rem',
-                  padding: '1px 5px',
-                  borderRadius: '10px',
-                  fontWeight: 800
-                }}>HOT</span>
+        {/* Desktop Header Bar (Shown on desks that do not yet render a native Enqu .top header) */}
+        {!isEnquTab && (
+          <header className="admin-viewport-header-light">
+            <div className="viewport-header-left-light">
+              {isSidebarCollapsed && (
+                <button
+                  type="button"
+                  className="btn-chatgpt-toggle"
+                  onClick={toggleSidebar}
+                  title="Open sidebar"
+                  style={{ marginRight: '6px' }}
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                    <line x1="9" y1="3" x2="9" y2="21" />
+                  </svg>
+                </button>
               )}
-            </button>
-          ))}
-        </div>
+              <button
+                type="button"
+                className="admin-mobile-toggle-light"
+                onClick={() => setIsMobileSidebarOpen(true)}
+                title="Open Navigation"
+              >
+                <i className="fa-solid fa-bars"></i>
+              </button>
+              <div className="viewport-page-title-box">
+                <h2 className="viewport-page-main-heading">
+                  <i className="fa-solid fa-bolt-lightning header-gold-bolt"></i>
+                  {activeTab === 'overview' && 'Dashboard & Operations Desk'}
+                  {activeTab === 'cashier' && 'Cashier Approvals & Settlement Queue'}
+                  {activeTab === 'cashflow' && 'Cash Flow & Revenue Analytics'}
+                  {activeTab === 'users' && 'Player Accounts & Wallets Directory'}
+                  {activeTab === 'bots' && '200 Bot Player Accounts & Wallets'}
+                  {activeTab === 'bot-engine' && 'Room 10 Dynamic Bot Engine (0-50 Control Desk)'}
+                  {activeTab === 'cartelas' && '400 Serial Cartela Cards Library'}
+                  {activeTab === 'telegram-bot' && 'Telegram Bot & Ads Broadcast Center'}
+                </h2>
+                <p className="viewport-page-amharic-sub">
+                  {activeTab === 'cashier' && 'ተወራራጅ ክፍያዎችን ያጽድቁ እና ገንዘቦችን በቀጥታ ባንክ ይላኩ'}
+                  {activeTab === 'overview' && 'የቀጥታ ጨዋታዎችን፣ የኮሚሽን ትርፍን እና የክፍያዎችን ፍሰት ይቆጣጠሩ'}
+                  {activeTab === 'cashflow' && 'የቀን ተቀማጭ፣ የክፍያ ወጪ እና የተጣራ የሎሚ ቢንጎ ገቢ ዝርዝር'}
+                  {activeTab === 'users' && 'የተመዘገቡ ተጫዋቾች፣ የዋሌት ቀሪ ሂሳብ እና የቦነስ ማበረታቻዎች'}
+                  {activeTab === 'bots' && 'እውነተኛ የውሂብ ጎታ ያላቸው 200 የቦቶች ዋሌቶች፣ ራስ-ሰር ተወራራጅነት እና የቀጥታ አሸናፊነት መዝገብ'}
+                  {activeTab === 'bot-engine' && 'የክፍል 10 ተለዋዋጭ ቦቶች ቁጥጥር ማዕከል - ከ 0 እስከ 50 ቦቶች በቀጥታ ያስተካክሉ'}
+                  {activeTab === 'cartelas' && '400 የቢንጎ ካርቴላ ካርዶች ቤተ-መጽሐፍት'}
+                  {activeTab === 'telegram-bot' && 'የቴሌግራም ቦት ማስተዋወቂያ፣ የቻናል ልጥፎች እና የተጠቃሚዎች ማስታወቂያ ማዕከል'}
+                </p>
+              </div>
+            </div>
+
+            <div className="viewport-header-right-light">
+              <div className="admin-lang-pill-light">
+                <span className="lang-flag-icon">🇪🇹</span>
+                <span className="lang-text-amharic">አማ</span>
+                <i className="fa-solid fa-chevron-down lang-chevron-down"></i>
+              </div>
+
+              <button
+                type="button"
+                className="admin-bell-btn-light"
+                onClick={() => showToast('🔔 Live operations active')}
+                title="Notifications"
+              >
+                <i className="fa-regular fa-bell"></i>
+              </button>
+
+              <div className="admin-profile-pill-light">
+                <div className="profile-crown-icon">
+                  <i className="fa-solid fa-crown gold"></i>
+                </div>
+                <div className="profile-text-group">
+                  <strong className="profile-name">Admin</strong>
+                  <span className="profile-role">Super Admin</span>
+                </div>
+              </div>
+            </div>
+          </header>
+        )}
+
+        {/* Quick Tab Switcher Ribbon (Shown on non-Enqu desks) */}
+        {!isEnquTab && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '10px 1.5rem',
+            backgroundColor: '#ffffff',
+            borderBottom: '1px solid #e2e8f0',
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            touchAction: 'pan-x pan-y',
+            scrollbarWidth: 'none'
+          }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>
+              Quick Nav:
+            </span>
+            {[
+              { id: 'overview', label: '📊 Dashboard' },
+              { id: 'bot-engine', label: '🎚️ Bot Engine (0-50)', highlight: true },
+              { id: 'keno-dashboard', label: '🎱 Keno Control' },
+              { id: 'keno-ledger', label: '🎫 Keno Ledger' },
+              { id: 'cashier', label: '📥 Cashier Queue' },
+              { id: 'cashflow', label: '⚖️ Cash Flow' },
+              { id: 'users', label: '👥 Players' },
+              { id: 'bots', label: '🤖 200 Bots' },
+              { id: 'telegram-bot', label: '📢 Telegram Bot' },
+              { id: 'cartelas', label: '🗂️ 400 Cards' }
+            ].map(t => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as AdminTab)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  border: activeTab === t.id
+                    ? '2px solid #10b981'
+                    : (t.highlight ? '1px dashed #10b981' : '1px solid #e2e8f0'),
+                  backgroundColor: activeTab === t.id
+                    ? '#ecfdf5'
+                    : (t.highlight ? '#f0fdf4' : '#f8fafc'),
+                  color: activeTab === t.id
+                    ? '#065f46'
+                    : (t.highlight ? '#047857' : '#334155'),
+                  fontSize: '0.8125rem',
+                  fontWeight: activeTab === t.id || t.highlight ? 700 : 500,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                {t.label}
+                {t.highlight && activeTab !== 'bot-engine' && (
+                  <span style={{
+                    backgroundColor: '#10b981',
+                    color: '#ffffff',
+                    fontSize: '0.625rem',
+                    padding: '1px 5px',
+                    borderRadius: '10px',
+                    fontWeight: 800
+                  }}>HOT</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Tab Content Panes */}
-        <main className="admin-tab-content">
-          {/* TAB 1: OVERVIEW & ANALYTICS */}
+        <main className={`admin-tab-content ${isEnquTab ? 'enqu-overview-mode' : ''}`}>
           {activeTab === 'overview' && <DashboardOverview onNavigateTab={setActiveTab} />}
-
-          {/* TAB 2: CASHIER APPROVALS DESK */}
           {activeTab === 'cashier' && <CashierDesk />}
-
-          {/* TAB 3: CASH FLOW & REVENUE ANALYTICS */}
           {activeTab === 'cashflow' && <CashFlowAnalytics />}
-
-          {/* TAB 4: PLAYER ACCOUNTS & WALLETS DIRECTORY */}
           {activeTab === 'users' && <PlayerAccountsDesk />}
-
-          {/* TAB 5: 200 BOT PLAYER ACCOUNTS & WALLETS */}
           {activeTab === 'bots' && <BotAccountsDesk />}
-
-          {/* TAB 5b: ROOM 10 DYNAMIC BOT ENGINE (0-50) */}
           {activeTab === 'bot-engine' && <BotEngineControllerDesk />}
-
-          {/* TAB 5c: FAST KENO CONTROL & ROLLOUT */}
           {activeTab === 'keno-dashboard' && (
-            <KenoAdminDesk
-              view="dashboard"
-              onNavigateView={(tab) => setActiveTab(tab)}
-            />
+            <KenoAdminDesk view="dashboard" onNavigateView={setActiveTab} />
           )}
-
-          {/* TAB 5d: FAST KENO ROUNDS & TICKETS LEDGER */}
           {activeTab === 'keno-ledger' && (
-            <KenoAdminDesk
-              view="ledger"
-              onNavigateView={(tab) => setActiveTab(tab)}
-            />
+            <KenoAdminDesk view="ledger" onNavigateView={setActiveTab} />
           )}
-
-          {/* TAB 6: 400 SERIAL CARTELA CARDS LIBRARY */}
           {activeTab === 'cartelas' && <CartelasDesk />}
-
-          {/* TAB 7: TELEGRAM BOT & ADS BROADCAST CENTER */}
           {activeTab === 'telegram-bot' && <TelegramBotDesk />}
         </main>
-
-        {/* 3. Mobile App-Style Bottom Navigation Bar (< 768px) */}
-        <AdminBottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
       </div>
     </div>
   );
