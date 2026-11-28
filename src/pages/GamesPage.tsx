@@ -21,6 +21,7 @@ export const GamesPage: React.FC = () => {
   const { isAuthenticated, user } = useAuth();
   const { showToast, switchPage } = useApp();
   const [canShowKeno, setCanShowKeno] = useState<boolean>(false);
+  const [canShowAviator, setCanShowAviator] = useState<boolean>(false);
   const [showStakeModal, setShowStakeModal] = useState<boolean>(false);
 
   const [dropStatus, setDropStatus] = useState<{
@@ -62,6 +63,16 @@ export const GamesPage: React.FC = () => {
       })
       .catch(() => {
         if (active) setCanShowKeno(false);
+      });
+    apiClient.aviator
+      .getFeatureFlag()
+      .then(res => {
+        if (active && res && typeof res.visible === 'boolean') {
+          setCanShowAviator(res.visible);
+        }
+      })
+      .catch(() => {
+        if (active) setCanShowAviator(false);
       });
     return () => {
       active = false;
@@ -172,8 +183,12 @@ export const GamesPage: React.FC = () => {
   };
 
   const handleOpenAviator = () => {
-    telegramService.triggerHaptic('light');
-    showToast('🚀 Aviator is coming soon! Instant Play will be unlocked in the next release.');
+    telegramService.triggerHaptic('medium');
+    if (canShowAviator) {
+      switchPage('aviator');
+    } else {
+      showToast('🚀 Aviator is coming soon! Instant Play will be unlocked in the next release.');
+    }
   };
 
   return (

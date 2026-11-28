@@ -65,6 +65,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 }
 
 const KenoPage = lazyWithRetry(() => import('./pages/KenoPage.tsx'), 'keno');
+const AviatorPage = lazyWithRetry(() => import('./pages/AviatorPage.tsx'), 'aviator');
 import { telegramService } from './services/telegramService.ts';
 import { apiClient } from './services/apiClient.ts';
 import { AccountInfoPage } from './pages/AccountInfoPage.tsx';
@@ -99,6 +100,15 @@ export const App: React.FC = () => {
               }
             })
             .catch(() => {});
+        } else if (startParam === 'aviator') {
+          apiClient.aviator
+            .getFeatureFlag()
+            .then(res => {
+              if (res?.playable) {
+                switchPage('aviator');
+              }
+            })
+            .catch(() => {});
         }
       }
     }
@@ -108,7 +118,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (concurrentSessionNotice && currentPage !== 'landing' && currentPage !== 'login') {
       switchPage('landing');
-    } else if (!isAuthenticated && (currentPage === 'bingo' || currentPage === 'keno' || currentPage === 'wallet' || currentPage === 'deposit' || currentPage === 'withdraw')) {
+    } else if (!isAuthenticated && (currentPage === 'bingo' || currentPage === 'keno' || currentPage === 'aviator' || currentPage === 'wallet' || currentPage === 'deposit' || currentPage === 'withdraw')) {
       switchPage('landing');
     }
   }, [concurrentSessionNotice, isAuthenticated, currentPage, switchPage]);
@@ -158,7 +168,7 @@ export const App: React.FC = () => {
     currentPage === 'help' ||
     currentPage === 'about';
 
-  const isDedicatedGamePage = currentPage === 'bingo' || currentPage === 'keno';
+  const isDedicatedGamePage = currentPage === 'bingo' || currentPage === 'keno' || currentPage === 'aviator';
   const isDesktop = telegramService.isDesktopPlatform();
 
   return (
@@ -184,6 +194,13 @@ export const App: React.FC = () => {
         <ErrorBoundary componentName="KenoPage" onBackToLobby={() => switchPage('games')}>
           <React.Suspense fallback={<div className="keno-fullscreen-view" style={{ minHeight: '100vh', background: '#141b1a' }} />}>
             <KenoPage onBackToLobby={() => switchPage('games')} />
+          </React.Suspense>
+        </ErrorBoundary>
+      )}
+      {currentPage === 'aviator' && (
+        <ErrorBoundary componentName="AviatorPage" onBackToLobby={() => switchPage('games')}>
+          <React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#0e0e0e' }} />}>
+            <AviatorPage onBackToLobby={() => switchPage('games')} />
           </React.Suspense>
         </ErrorBoundary>
       )}

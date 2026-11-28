@@ -1,0 +1,714 @@
+/* Scoped 100% under .aviator-page to prevent any CSS leakage into Bingo, Keno, or Admin */
+
+.aviator-page {
+  --av-bg: #0e0e0e;
+  --av-panel: #1b1c1d;
+  --av-pill: #141414;
+  --av-red: #d0071e;
+  --av-red2: #9b0516;
+  --av-green: #28a909;
+  --av-org: #e69308;
+  --av-txt: #ffffff;
+  --av-mut: #7e7f80;
+  color-scheme: dark;
+  width: 100%;
+  min-height: 100vh;
+  background: #000000;
+  color: var(--av-txt);
+  display: flex;
+  justify-content: center;
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.aviator-page * {
+  box-sizing: border-box;
+}
+
+.aviator-page .av-app {
+  width: 100%;
+  max-width: 420px;
+  background: var(--av-bg);
+  min-height: 100vh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  position: relative;
+}
+
+.aviator-page .av-header {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: #121212;
+  border-bottom: 1px solid #000;
+  gap: 8px;
+}
+
+.aviator-page .av-back-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #2a2b2c;
+  background: #1c1d1e;
+  color: #ccc;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+
+.aviator-page .logo-anim {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: block;
+  background: #7a45e0;
+  flex: none;
+}
+
+.aviator-page .word-img {
+  height: 22px;
+  width: auto;
+  margin-left: 2px;
+  display: block;
+}
+
+.aviator-page .bal {
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 16px;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.aviator-page .bal small {
+  font-size: 14px;
+  color: #ccc;
+}
+
+.aviator-page .hist {
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  background: #0e0e0e;
+}
+
+.aviator-page .b { color: #34b4ff; }
+.aviator-page .p { color: #913ef8; }
+.aviator-page .k { color: #c017b4; }
+
+.aviator-page .more {
+  margin-left: auto;
+  background: #2a2b2c;
+  border-radius: 12px;
+  width: 30px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  letter-spacing: 1px;
+  color: #ccc;
+  flex: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.aviator-page .stage {
+  position: relative;
+  margin: 2px 4px 0;
+  height: 230px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid #1f1f1f;
+}
+
+.aviator-page .rays {
+  position: absolute;
+  inset: 0;
+  background: repeating-conic-gradient(from 0deg at 50% 70%, #1c1c1c 0 7deg, #050505 7deg 14deg);
+}
+
+.aviator-page canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.aviator-page .wait {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 50px;
+  z-index: 2;
+}
+
+.aviator-page .partners {
+  display: block;
+  width: 158px;
+  height: auto;
+  margin-top: -4px;
+}
+
+.aviator-page .bar {
+  width: 210px;
+  height: 4px;
+  background: #333;
+  border-radius: 3px;
+  margin-top: 6px;
+  overflow: hidden;
+}
+
+.aviator-page .bar i {
+  display: block;
+  height: 100%;
+  background: #d0071e;
+  transition: width 80ms linear;
+}
+
+.aviator-page .official-img {
+  display: block;
+  margin-top: 12px;
+  width: 112px;
+  height: auto;
+}
+
+.aviator-page .users {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  background: rgba(40, 40, 40, .85);
+  border-radius: 16px;
+  padding: 3px 8px 3px 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  z-index: 3;
+}
+
+.aviator-page .av {
+  display: flex;
+}
+
+.aviator-page .av i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #000;
+  margin-left: -6px;
+  display: block;
+}
+
+.aviator-page .av i:first-child {
+  margin-left: 0;
+}
+
+.aviator-page .mult {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 70px;
+  text-align: center;
+  font-size: 56px;
+  font-weight: 900;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.aviator-page .mult.crash {
+  top: 40px;
+}
+
+.aviator-page .mult .fa {
+  font-size: 34px;
+  font-weight: 400;
+  color: #fff;
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+
+.aviator-page .mult .fx {
+  font-size: 88px;
+  font-weight: 700;
+  color: #d0071e;
+  line-height: 1.05;
+  margin-top: 14px;
+  letter-spacing: -1px;
+}
+
+.aviator-page .snd {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(40, 40, 40, .85);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.aviator-page .snd.off .w {
+  display: none;
+}
+
+.aviator-page .snd.off {
+  opacity: .6;
+}
+
+.aviator-page .panel {
+  margin: 8px 4px 0;
+  background: var(--av-panel);
+  border: 1px solid #2a2b2c;
+  border-radius: 14px;
+  padding: 10px 12px 12px;
+  position: relative;
+}
+
+.aviator-page .tabs {
+  width: 215px;
+  margin: 0 auto 11px;
+  background: var(--av-pill);
+  border-radius: 20px;
+  display: flex;
+  padding: 3px;
+  height: 32px;
+}
+
+.aviator-page .tabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: #aaa;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.aviator-page .tabs button.on {
+  background: #2c2d2e;
+  color: #fff;
+}
+
+.aviator-page .row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.aviator-page .ctl {
+  width: 48%;
+  flex: none;
+}
+
+.aviator-page .amt {
+  height: 38px;
+  background: var(--av-pill);
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+}
+
+.aviator-page .amt input {
+  width: 90px;
+  background: none;
+  border: 0;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+  font-family: inherit;
+}
+
+.aviator-page .rnd {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #2c2d2e;
+  border: 0;
+  color: #aaa;
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.aviator-page .q {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.aviator-page .q button {
+  height: 25px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--av-pill);
+  color: #bbb;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.aviator-page .big {
+  flex: 1;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(#d81b2f, #9c0717);
+  border: 1px solid #ff4256;
+  color: #fff;
+  cursor: pointer;
+  user-select: none;
+  min-height: 82px;
+}
+
+.aviator-page .big.bet {
+  background: linear-gradient(#2fb70a, #1d7d05);
+  border-color: #4be322;
+}
+
+.aviator-page .big.cash {
+  background: linear-gradient(#f09f0a, #b87303);
+  border-color: #ffc247;
+}
+
+.aviator-page .big span {
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.aviator-page .big.cash span:first-child {
+  font-size: 18px;
+}
+
+.aviator-page .big small {
+  display: block;
+  font-size: 12px;
+  opacity: .9;
+  margin-bottom: 3px;
+}
+
+.aviator-page .big b {
+  font-size: 20px;
+  font-weight: 500;
+  margin-top: 4px;
+  letter-spacing: .2px;
+}
+
+.aviator-page .big i {
+  font-style: normal;
+  font-size: 16px;
+}
+
+.aviator-page .auto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 12px;
+  color: #aaa;
+  gap: 6px;
+}
+
+.aviator-page .auto label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.aviator-page .sw {
+  width: 30px;
+  height: 16px;
+  border-radius: 9px;
+  background: #3a3b3c;
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.aviator-page .sw:after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #888;
+  transition: .15s;
+}
+
+.aviator-page .sw.on {
+  background: #28a909;
+}
+
+.aviator-page .sw.on:after {
+  left: 16px;
+  background: #fff;
+}
+
+.aviator-page .acv {
+  width: 58px;
+  height: 24px;
+  border-radius: 12px;
+  border: 0;
+  background: #101010;
+  color: #fff;
+  text-align: center;
+  font-size: 13px;
+  outline: none;
+}
+
+.aviator-page .bets {
+  margin: 10px 4px 0;
+  background: var(--av-panel);
+  border-radius: 14px;
+  padding: 10px 10px 14px;
+}
+
+.aviator-page .bt {
+  width: 280px;
+  margin: 0 auto 10px;
+  background: #101010;
+  border-radius: 18px;
+  display: flex;
+  padding: 3px;
+  height: 36px;
+}
+
+.aviator-page .bt button {
+  flex: 1;
+  border: 0;
+  border-radius: 15px;
+  background: none;
+  color: #aaa;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.aviator-page .bt button.on {
+  background: #2c2d2e;
+  color: #fff;
+}
+
+.aviator-page .sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #141414;
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin-top: 8px;
+}
+
+.aviator-page .sum .av i {
+  width: 26px;
+  height: 26px;
+  margin-left: -8px;
+  font-style: normal;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+
+.aviator-page .sum .av i:first-child {
+  margin-left: 0;
+}
+
+.aviator-page .sum .c {
+  font-size: 12px;
+  color: #999;
+  margin-top: 4px;
+}
+
+.aviator-page .sum .r2 {
+  display: block;
+  height: auto;
+  background: none;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: none;
+  border-radius: 0;
+}
+
+.aviator-page .sum .r {
+  text-align: right;
+  color: #999;
+  font-size: 13px;
+}
+
+.aviator-page .sum .r b {
+  display: block;
+  color: #fff;
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+
+.aviator-page .ch,
+.aviator-page .r {
+  display: grid;
+  grid-template-columns: 32px 52px 1fr 58px 78px;
+  align-items: center;
+}
+
+.aviator-page .ch {
+  color: #6f7071;
+  font-size: 12px;
+  margin: 12px 4px 2px;
+  padding: 0 6px;
+}
+
+.aviator-page .ch span:nth-child(1) { grid-column: 1/3; }
+.aviator-page .ch span:nth-child(2) { text-align: right; padding-right: 10px; }
+.aviator-page .ch span:nth-child(3) { text-align: center; }
+.aviator-page .ch span:nth-child(4) { text-align: right; }
+
+.aviator-page .r {
+  height: 38px;
+  background: #1c1d1e;
+  border-radius: 14px;
+  margin-top: 5px;
+  padding: 0 6px;
+  font-size: 13.5px;
+  color: #d0d0d0;
+}
+
+.aviator-page .r.wn {
+  background: #17310f;
+  box-shadow: inset 0 0 0 1px #2d6b1a;
+}
+
+.aviator-page .r .a {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 15px;
+  border: 1px solid #000;
+}
+
+.aviator-page .r .bb { text-align: right; padding-right: 10px; }
+.aviator-page .r .xx { text-align: center; }
+.aviator-page .r .ww { text-align: right; color: #fff; }
+
+.aviator-page .r em {
+  font-style: normal;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #0008;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.aviator-page .r.rd {
+  grid-template-columns: 1fr auto;
+  height: 34px;
+  padding: 0 12px;
+}
+
+.aviator-page .flt {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: #101010;
+  border-radius: 14px;
+  padding: 5px;
+  margin-top: 8px;
+}
+
+.aviator-page .flt button {
+  border: 0;
+  border-radius: 12px;
+  height: 38px;
+  background: none;
+  color: #aaa;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.aviator-page .flt button.on {
+  background: #2c2d2e;
+  color: #fff;
+}
+
+.aviator-page .ov {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 96px;
+  z-index: 20;
+  background: #232425;
+  border-radius: 14px;
+  padding: 12px 14px 14px;
+  box-shadow: 0 10px 30px #000c;
+}
+
+.aviator-page .oh {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #aaa;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+
+.aviator-page .cl {
+  border: 0;
+  background: #3a3b3c;
+  color: #ccc;
+  border-radius: 12px;
+  width: 38px;
+  height: 26px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.aviator-page .og {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.aviator-page .av-toast {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #e50539;
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 18px;
+  font-size: 13px;
+  z-index: 50;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+}

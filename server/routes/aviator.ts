@@ -1,0 +1,120 @@
+/**
+ * server/routes/aviator.ts
+ * Isolated HTTP REST Endpoints for Aviator (Neon Database Backed).
+ */
+
+import { Router } from 'express';
+import jwt from 'jsonwebtoken';
+import { query } from '../db.ts';
+import { aviatorEngine } from '../game/AviatorGameEngine.ts';
+import { aviatorWalletAdapter } from '../db/AviatorWalletAdapter.ts';
+import { evaluateGameAccess } from '../services/featureFlags.ts';
+import type { AuthUser } from '../middleware/auth.ts';
+
+const router = Router();
+const JWT_SECRET = process.env.JWT_SECRET || 'lomi_bingo_super_secret_production_key_2026_et';
+
+function getOptionalAuthUser(authHeader?: string): AuthUser | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  try {
+    return jwt.verify(authHeader.slice(7).trim(), JWT_SECRET) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+router.get('/feature-flag', async (req, res) => {
+  try {
+    const authUser = getOptionalAuthUser(req.headers.authorization);
+    const decision = await evaluateGameAccess('aviator', authUser?.id || null, authUser?.telegramId || null);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.json({ success: true, ...decision });
+  } catch (err: any) {
+    console.error('⚠️ [API] Failed to evaluate Aviator feature flag:', err?.message || err);
+    return res.json({
+      success: true,
+      visible: false,
+      playable: false,
+      status: 'disabled',
+      minBet: 1,
+      maxBet: 10000,
+      maxPayoutPerTicket: 100000
+    });
+  }
+});
+
+router.get('/state', async (req, res) => {
+  try {
+    const authUser = getOptionalAuthUser(req.headers.authorization);
+    let resolvedId: string | undefined;
+    if (authUser?.id) {
+      resolvedId = await aviatorWalletAdapter.resolveUserId(authUser.id).catch(() => authUser.id);
+    }
+    return res.json({ success: true, state: aviatorEngine.getPublicState(resolvedId) });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to load Aviator state' });
+  }
+});
+
+router.get('/history', (_req, res) => {
+  return res.json({ success: true, history: aviatorEngine.getRecentHistory() });
+});
+
+router.get('/my-bets', async (req, res) => {
+  try {
+    const authUser = getOptionalAuthUser(req.headers.authorization);
+    if (!authUser?.id) {
+      return res.json({ success: true, bets: [] });
+    }
+    const resolvedId = await aviatorWalletAdapter.resolveUserId(authUser.id);
+    const dbRes = await query<any>(
+      `SELECT id, round_number, slot_index, bet_amount, auto_cashout, cashout_multiplier,
+              payout_amount, status, created_at, cashed_out_at
+       FROM aviator_bets
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 30`,
+      [resolvedId]
+    );
+    return res.json({ success: true, bets: dbRes.rows });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to load Aviator bets' });
+  }
+});
+
+router.get('/top-bets', async (req, res) => {
+  try {
+    const metric = String(req.query.metric || 'x');
+    const period = String(req.query.period || 'day');
+    const interval = period === 'year' ? '365 days' : period === 'month' ? '30 days' : '1 day';
+
+    if (metric === 'rounds') {
+      const rRes = await query<any>(
+        `SELECT round_number, crash_point, crashed_at
+         FROM aviator_rounds
+         WHERE status = 'crashed' AND crashed_at >= NOW() - $1::interval
+         ORDER BY crash_point DESC
+         LIMIT 20`,
+        [interval]
+      );
+      return res.json({ success: true, metric, period, rows: rRes.rows });
+    }
+
+    const orderCol = metric === 'win' ? 'b.payout_amount' : 'b.cashout_multiplier';
+    const bRes = await query<any>(
+      `SELECT b.id, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.created_at,
+              COALESCE(u.first_name, u.username, 'Player') AS player_name
+       FROM aviator_bets b
+       JOIN users u ON u.id = b.user_id
+       WHERE b.status = 'cashed_out' AND b.created_at >= NOW() - $1::interval
+       ORDER BY ${orderCol} DESC NULLS LAST
+       LIMIT 20`,
+      [interval]
+    );
+    return res.json({ success: true, metric, period, rows: bRes.rows });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to load top bets' });
+  }
+});
+
+export default router;
