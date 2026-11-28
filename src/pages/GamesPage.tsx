@@ -3,10 +3,8 @@ import { useLanguage } from '../context/LanguageContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useApp } from '../context/AppContext.tsx';
 import { apiClient } from '../services/apiClient.ts';
-import { BigBingoCard } from '../components/games/BigBingoCard.tsx';
-import { FastKenoHeroCard } from '../components/games/FastKenoHeroCard.tsx';
-import { GameModeSwitcher, LobbyGameMode } from '../components/games/GameModeSwitcher.tsx';
-import { MoreGamesGrid } from '../components/games/MoreGamesGrid.tsx';
+import { telegramService } from '../services/telegramService.ts';
+import { StakeRoomSelectorModal } from '../components/games/StakeRoomSelectorModal.tsx';
 import { TreasureRewardBanner } from '../components/games/TreasureRewardBanner.tsx';
 
 const formatCountdown = (ms: number): string => {
@@ -19,11 +17,12 @@ const formatCountdown = (ms: number): string => {
 };
 
 export const GamesPage: React.FC = () => {
-  const { t, lang } = useLanguage();
+  const { lang } = useLanguage();
   const { isAuthenticated, user } = useAuth();
-  const { showToast } = useApp();
+  const { showToast, switchPage } = useApp();
   const [canShowKeno, setCanShowKeno] = useState<boolean>(false);
-  const [activeGameMode, setActiveGameMode] = useState<LobbyGameMode>('bingo');
+  const [showStakeModal, setShowStakeModal] = useState<boolean>(false);
+
   const [dropStatus, setDropStatus] = useState<{
     active: boolean;
     state?: 'upcoming' | 'claimable' | 'cooldown' | 'wager_locked';
@@ -54,17 +53,19 @@ export const GamesPage: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    apiClient.keno.getFeatureFlag()
+    apiClient.keno
+      .getFeatureFlag()
       .then(res => {
         if (active && res && typeof res.visible === 'boolean') {
           setCanShowKeno(res.visible);
-          if (!res.visible) setActiveGameMode('bingo');
         }
       })
       .catch(() => {
         if (active) setCanShowKeno(false);
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, user?.id]);
 
   useEffect(() => {
@@ -86,7 +87,9 @@ export const GamesPage: React.FC = () => {
       .catch(() => {
         if (active) setDropStatus(null);
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, user?.id]);
 
   // 1-second live FOMO countdown ticker & server-synced 00:00:00 auto-flip with bounded retry
@@ -154,29 +157,51 @@ export const GamesPage: React.FC = () => {
     }
   };
 
+  const handleOpenBingo = () => {
+    telegramService.triggerHaptic('medium');
+    setShowStakeModal(true);
+  };
+
+  const handleOpenKeno = () => {
+    telegramService.triggerHaptic('medium');
+    if (canShowKeno) {
+      switchPage('keno');
+    } else {
+      showToast('🚀 Fast Keno is coming soon! Instant Play will be unlocked shortly.');
+    }
+  };
+
+  const handleOpenAviator = () => {
+    telegramService.triggerHaptic('light');
+    showToast('🚀 Aviator is coming soon! Instant Play will be unlocked in the next release.');
+  };
+
   return (
     <div className="page active page-lobby-fresh" id="page-games">
-      <main className="lobby-content-scroll-container">
-        {/* 1. "Ready to Play?" Mini Banner */}
-        <div className="lobby-ready-play-card">
-          <div className="ready-lemon-slice-bg"></div>
-          <div className="ready-text-group">
-            <h2 className="ready-title-bold">{t('games.readyToPlay')}</h2>
-            <p className="ready-subtitle-txt">
-              {t('games.startWinning')}
-            </p>
+      <main className="lobby-content-scroll-container" style={{ paddingTop: '10px', paddingBottom: '20px' }}>
+        {/* 1. Dark-Gold VIP "Choose Your Favorite Game!" Header Bar */}
+        <div
+          style={{
+            background: 'linear-gradient(125deg, #0b1120 0%, #172554 55%, #854d0e 100%)',
+            borderRadius: '18px',
+            padding: '10px 14px',
+            marginBottom: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.22)',
+            border: '1px solid rgba(250, 204, 21, 0.35)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+            <span style={{ fontSize: '22px', lineHeight: 1, flexShrink: 0 }}>👑</span>
+            <div style={{ fontSize: '14.5px', fontWeight: 900, color: '#facc15', lineHeight: 1.15 }}>
+              {lang === 'am' ? 'የሚወዱትን ጨዋታ ይምረጡ!' : 'Choose Your Favorite Game!'}
+            </div>
           </div>
-
-          <div className="ready-balls-cluster">
-            <div className="mini-3d-ball ball-y7">
-              <span className="ball-digit">7</span>
-            </div>
-            <div className="mini-3d-ball ball-g3">
-              <span className="ball-digit">3</span>
-            </div>
-            <div className="mini-3d-ball ball-y1">
-              <span className="ball-digit">1</span>
-            </div>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#fef9c3', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {lang === 'am' ? 'ይጫወቱ • ይደሰቱ • ያሸንፉ' : 'Play • Enjoy • Win Big'}
           </div>
         </div>
 
@@ -201,7 +226,7 @@ export const GamesPage: React.FC = () => {
               style={{
                 background: 'linear-gradient(135deg, #0b1120 0%, #1e293b 50%, #064e3b 100%)',
                 borderRadius: '18px',
-                padding: '13px 14px',
+                padding: '12px 14px',
                 marginBottom: '12px',
                 border: '1.5px solid rgba(250, 204, 21, 0.45)',
                 boxShadow: '0 8px 24px rgba(15, 23, 42, 0.35)'
@@ -236,10 +261,10 @@ export const GamesPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#facc15', marginTop: '4px' }}>
+                  <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#facc15', marginTop: '4px' }}>
                     🎁 {camp.title}
                   </div>
-                  <div style={{ fontSize: '11.5px', color: '#e2e8f0', marginTop: '2px' }}>
+                  <div style={{ fontSize: '11px', color: '#e2e8f0', marginTop: '2px' }}>
                     {lang === 'am'
                       ? 'ለቢንጎ እና ለፈጣን ኬኖ (ሁሉም ጨዋታዎች) የሚውል ነፃ ቦነስ'
                       : 'Usable across all games · Bingo & Fast Keno'}
@@ -251,7 +276,7 @@ export const GamesPage: React.FC = () => {
                     <div
                       style={{
                         fontFamily: 'monospace',
-                        fontSize: '12.5px',
+                        fontSize: '12px',
                         fontWeight: 800,
                         color: '#fef08a',
                         background: 'rgba(0,0,0,0.35)',
@@ -280,7 +305,7 @@ export const GamesPage: React.FC = () => {
                         borderRadius: '11px',
                         padding: '7px 14px',
                         fontWeight: 900,
-                        fontSize: '12.5px',
+                        fontSize: '12px',
                         cursor: 'pointer',
                         whiteSpace: 'nowrap',
                         boxShadow: '0 4px 12px rgba(250, 204, 21, 0.35)'
@@ -305,25 +330,327 @@ export const GamesPage: React.FC = () => {
           );
         })()}
 
-        {/* 2. Hero Feature Card (Bingo or Feature-Gated Fast Keno 80-Ball) */}
-        {canShowKeno && (
-          <GameModeSwitcher
-            activeMode={activeGameMode}
-            onSelectMode={setActiveGameMode}
+        {/* 2. 2-Column Side-by-Side Hero Cards: BINGO + KENO */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '12px',
+            marginBottom: '12px'
+          }}
+        >
+          {/* Left Card: BINGO */}
+          <div
+            onClick={handleOpenBingo}
+            role="button"
+            tabIndex={0}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleOpenBingo();
+              }
+            }}
+            style={{
+              background: 'linear-gradient(180deg, #e0f2fe 0%, #ffffff 62%)',
+              borderRadius: '20px',
+              padding: '10px',
+              border: '1.5px solid #bae6fd',
+              boxShadow: '0 6px 18px rgba(14, 116, 144, 0.10)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              cursor: 'pointer'
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                aspectRatio: '4 / 3',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                marginBottom: '10px',
+                boxShadow: '0 4px 10px rgba(2, 132, 199, 0.18)'
+              }}
+            >
+              <img
+                src="/assets/images/bingo-75-hero-lobby.jpg"
+                alt="75-Ball Bingo"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            </div>
+
+            <div
+              style={{
+                background: 'linear-gradient(180deg, #fef08a 0%, #facc15 100%)',
+                color: '#0f172a',
+                fontSize: '11px',
+                fontWeight: 800,
+                padding: '3px 10px',
+                borderRadius: '999px',
+                marginBottom: '5px'
+              }}
+            >
+              75-Ball Bingo
+            </div>
+
+            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '10px' }}>
+              {lang === 'am' ? 'ይምረጡ፣ ይጫወቱ፣ ያሸንፉ!' : 'Mark, Win, Enjoy!'}
+            </div>
+
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                handleOpenBingo();
+              }}
+              style={{
+                width: '100%',
+                border: 0,
+                borderRadius: '999px',
+                padding: '9px 10px',
+                background: 'linear-gradient(180deg, #facc15 0%, #eab308 100%)',
+                color: '#0f172a',
+                fontWeight: 900,
+                fontSize: '13px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                boxShadow: '0 4px 10px rgba(234, 179, 8, 0.35)'
+              }}
+            >
+              <span>{lang === 'am' ? 'ቢንጎ ይጫወቱ' : 'Play Bingo'}</span>
+              <span>→</span>
+            </button>
+          </div>
+
+          {/* Right Card: KENO */}
+          <div
+            onClick={handleOpenKeno}
+            role="button"
+            tabIndex={0}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleOpenKeno();
+              }
+            }}
+            style={{
+              background: 'linear-gradient(180deg, #f3e8ff 0%, #ffffff 62%)',
+              borderRadius: '20px',
+              padding: '10px',
+              border: '1.5px solid #e9d5ff',
+              boxShadow: '0 6px 18px rgba(107, 33, 168, 0.10)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              cursor: 'pointer'
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                aspectRatio: '4 / 3',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                marginBottom: '10px',
+                boxShadow: '0 4px 10px rgba(126, 34, 206, 0.18)',
+                position: 'relative'
+              }}
+            >
+              <img
+                src="/assets/images/fast-keno-hero-exact.png"
+                alt="Fast Keno"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+              {!canShowKeno && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '6px',
+                    right: '6px',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    color: '#facc15',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    padding: '2px 6px',
+                    borderRadius: '999px'
+                  }}
+                >
+                  SOON
+                </span>
+              )}
+            </div>
+
+            <div
+              style={{
+                background: 'linear-gradient(180deg, #fef08a 0%, #facc15 100%)',
+                color: '#0f172a',
+                fontSize: '11px',
+                fontWeight: 800,
+                padding: '3px 10px',
+                borderRadius: '999px',
+                marginBottom: '5px'
+              }}
+            >
+              {lang === 'am' ? '80-ኳስ ኬኖ' : 'Pick & Win'}
+            </div>
+
+            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '10px' }}>
+              {lang === 'am' ? 'ቁጥሮችን ይምረጡ!' : 'Select Numbers, Win!'}
+            </div>
+
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                handleOpenKeno();
+              }}
+              style={{
+                width: '100%',
+                border: 0,
+                borderRadius: '999px',
+                padding: '9px 10px',
+                background: 'linear-gradient(180deg, #9333ea 0%, #6b21a8 100%)',
+                color: '#ffffff',
+                fontWeight: 900,
+                fontSize: '13px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                boxShadow: '0 4px 10px rgba(107, 33, 168, 0.35)'
+              }}
+            >
+              <span>{lang === 'am' ? 'አሁን ይጫወቱ' : 'Play Now'}</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 3. Full-Width Aviator Banner Card */}
+        <div
+          onClick={handleOpenAviator}
+          role="button"
+          tabIndex={0}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleOpenAviator();
+            }
+          }}
+          style={{
+            position: 'relative',
+            borderRadius: '20px',
+            overflow: 'hidden',
+            marginBottom: '12px',
+            minHeight: '165px',
+            background: 'linear-gradient(135deg, #0f172a 0%, #3b0764 45%, #7f1d1d 100%)',
+            boxShadow: '0 8px 22px rgba(15, 23, 42, 0.28)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center'
+          }}
+        >
+          <img
+            src="/assets/images/aviator.png"
+            alt="Aviator"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              opacity: 0.9
+            }}
           />
-        )}
-        {canShowKeno && activeGameMode === 'keno' ? (
-          <FastKenoHeroCard />
-        ) : (
-          <BigBingoCard />
-        )}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(90deg, rgba(9, 13, 28, 0.92) 0%, rgba(9, 13, 28, 0.68) 48%, rgba(9, 13, 28, 0.15) 100%)'
+            }}
+          />
 
-        {/* 3. "More fun, More wins!" Reward Banner with 75-Ball and Golden Treasure Chest */}
+          <div style={{ position: 'relative', zIndex: 2, padding: '16px', flex: 1 }}>
+            <div style={{ fontSize: '26px', fontWeight: 900, fontStyle: 'italic', color: '#ffffff', lineHeight: 1.05, marginBottom: '6px' }}>
+              Aviator
+            </div>
+            <div
+              style={{
+                display: 'inline-block',
+                background: 'linear-gradient(90deg, #dc2626 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                fontSize: '11px',
+                fontWeight: 800,
+                padding: '3px 10px',
+                borderRadius: '999px',
+                marginBottom: '5px'
+              }}
+            >
+              Fly Higher, Cash Out!
+            </div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: '#e2e8f0', marginBottom: '10px' }}>
+              Watch. Bet. Win!
+            </div>
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                handleOpenAviator();
+              }}
+              style={{
+                border: 0,
+                borderRadius: '999px',
+                padding: '8px 18px',
+                background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                fontWeight: 900,
+                fontSize: '13px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: '0 4px 12px rgba(220, 38, 38, 0.45)'
+              }}
+            >
+              <span>{lang === 'am' ? 'አሁን ይጫወቱ' : 'Play Now'}</span>
+              <span>→</span>
+            </button>
+          </div>
+
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              alignSelf: 'flex-end',
+              margin: '0 14px 14px 0',
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1.5px solid #ef4444',
+              borderRadius: '10px',
+              padding: '5px 12px',
+              color: '#ffffff',
+              fontWeight: 900,
+              fontSize: '17px',
+              transform: 'rotate(-4deg)'
+            }}
+          >
+            1.98x
+          </div>
+        </div>
+
+        {/* 4. "More Fun, More Wins!" Reward Banner */}
         <TreasureRewardBanner />
-
-        {/* 4. "More Games" 2x2 Grid */}
-        <MoreGamesGrid canShowKeno={canShowKeno} />
       </main>
+
+      {/* Stake Room Selection Modal for Bingo */}
+      <StakeRoomSelectorModal isOpen={showStakeModal} onClose={() => setShowStakeModal(false)} />
     </div>
   );
 };

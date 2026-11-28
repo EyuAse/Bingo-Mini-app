@@ -1,0 +1,14 @@
+================================================================================
+LOMI BINGO — GAMES LOBBY UI REDESIGN (TARGET IMAGE 1 MATCH)
+Target: staging branch ONLY
+================================================================================
+
+1. Delete old yellow "Ready to Play?" card (Image 2).
+2. Add dark-gold "Choose Your Favorite Game! | Play • Enjoy • Win Big" VIP bar.
+3. 2-Column Hero Grid:
+   - Left: BINGO using Image 3 -> public/assets/images/bingo-75-hero-lobby.jpg
+     + "75-Ball Bingo" pill + "Play Bingo ->" golden CTA (StakeRoomSelectorModal).
+   - Right: KENO using existing /assets/images/fast-keno-hero-exact.png
+     + "Pick & Win" pill + "Play Now ->" purple CTA (switchPage('keno') if canShowKeno).
+4. Full-width Aviator banner using existing /assets/images/aviator.png + "1.98x" + red CTA.
+5. Keep TreasureRewardBanner & FOMO Bonus Drop Countdown Banner intact.
