@@ -85,7 +85,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   const [phase, setPhase] = useState<Phase>('waiting');
   const [mult, setMult] = useState<number>(1.0);
   const [crashPoint, setCrashPoint] = useState<number>(1.0);
-  const [waitPct, setWaitPct] = useState<number>(100);
+  const barFillRef = useRef<HTMLElement | null>(null);
   const [history, setHistory] = useState<number[]>([]);
   const [showHistModal, setShowHistModal] = useState<boolean>(false);
   const [panel2Collapsed, setPanel2Collapsed] = useState<boolean>(false);
@@ -106,6 +106,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   const [topM, setTopM] = useState<TopMetric>('x');
   const [topP, setTopP] = useState<TopPeriod>('day');
   const [topRows, setTopRows] = useState<any[]>([]);
+  const [topLoading, setTopLoading] = useState<boolean>(false);
+  const [topError, setTopError] = useState<string>('');
 
   const [slots, setSlots] = useState<[SlotState, SlotState]>([makeSlot(12), makeSlot(8)]);
   const slotsRef = useRef<[SlotState, SlotState]>(slots);
@@ -139,6 +141,9 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   multRef.current = mult;
   const waitEndsAtRef = useRef<number>(performance.now() + 6000);
   const waitDurationRef = useRef<number>(6000);
+  const flyStartPerfRef = useRef<number>(performance.now());
+  const flyAwayStartRef = useRef<number>(0);
+  const lastFlightPosRef = useRef<{ x: number; y: number; angle: number }>({ x: 104, y: 180, angle: -0.22 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pbRef = useRef<HTMLImageElement | null>(null);
@@ -363,8 +368,12 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
         });
       }
 
-      if (p === 'flying') startBgAudio();
-      else stopBgAudio();
+      if (p === 'flying') {
+        if (phaseRef.current !== 'flying') flyStartPerfRef.current = performance.now();
+        startBgAudio();
+      } else {
+        stopBgAudio();
+      }
 
       if (p === 'waiting') {
         handleWaitingStart();
@@ -372,11 +381,15 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
     };
 
     const onTick = (data: { multiplier: number }) => {
+      if (phaseRef.current !== 'flying') {
+        flyStartPerfRef.current = performance.now();
+      }
       setPhase('flying');
       setMult(Number(data.multiplier || 1));
     };
 
     const onCrash = (data: { crashPoint: number; history?: any[] }) => {
+      flyAwayStartRef.current = performance.now();
       setPhase('crashed');
       setCrashPoint(Number(data.crashPoint || 1));
       setMult(Number(data.crashPoint || 1));
@@ -435,14 +448,30 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   // Load Top Bets when Top tab or filters change
   useEffect(() => {
     if (tab !== 'top') return;
+    let active = true;
+    setTopLoading(true);
+    setTopError('');
     apiClient.aviator
       .getTopBets(topM, topP)
       .then((res) => {
+        if (!active) return;
         if (res?.success && Array.isArray(res.rows)) {
           setTopRows(res.rows);
+        } else {
+          setTopRows([]);
         }
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (!active) return;
+        setTopRows([]);
+        setTopError(err?.message || 'Failed to load leaderboard');
+      })
+      .finally(() => {
+        if (active) setTopLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [tab, topM, topP]);
 
   // Canvas animation loop (60fps plane propeller, bezier curve & waiting bar)
@@ -493,29 +522,77 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
       if (curPhase === 'waiting') {
         const left = Math.max(0, waitEndsAtRef.current - now);
-        setWaitPct(Math.max(0, (left / waitDurationRef.current) * 100));
-        if (animEnabledRef.current) drawPlane(104, h - 34, -0.1, 104);
+        if (barFillRef.current) {
+          barFillRef.current.style.width = `${Math.max(0, (left / waitDurationRef.current) * 100)}%`;
+        }
+        if (animEnabledRef.current) {
+          lastFlightPosRef.current = { x: 104, y: h - 34, angle: -0.1 };
+          drawPlane(104, h - 34, -0.1, 104);
+        }
       } else if (curPhase === 'flying' && animEnabledRef.current) {
-        const p = Math.min(1, (curMult - 1) / 2.5);
-        const px = Math.min(100 + p * (w - 200) * Math.min(1, (curMult - 1) / 1.2 + 0.15), w - 30);
-        const py = h - 26 - Math.pow(Math.min(1, (curMult - 1) / 2), 0.8) * (h - 110);
+        const t = now / 1000;
+        const flightElapsed = Math.max(0, (now - flyStartPerfRef.current) / 1000);
+        const climbProgress = Math.min(1, Math.max((curMult - 1) / 2.2, flightElapsed / 5.5));
+        const easeClimb = 1 - Math.pow(1 - climbProgress, 2.2);
 
+        // Smooth blend into continuous Spribe hovering/cruising oscillation once near top-right
+        const oscBlend = Math.min(1, Math.max(0, (climbProgress - 0.55) / 0.45));
+        const oscX = oscBlend * (Math.sin(t * 1.35) * 10 + Math.cos(t * 0.75) * 4);
+        const oscY = oscBlend * (Math.sin(t * 2.1) * 15 + Math.sin(t * 1.05) * 4);
+        const angle = -0.22 + oscBlend * Math.cos(t * 2.1) * 0.055;
+
+        const baseX = Math.min(82 + easeClimb * (w - 148), w - 58);
+        const baseY = Math.max(54, h - 26 - Math.pow(climbProgress, 0.85) * (h - 98));
+        const px = Math.min(w - 32, Math.max(60, baseX + oscX));
+        const py = Math.min(h - 24, Math.max(40, baseY + oscY));
+
+        lastFlightPosRef.current = { x: px, y: py, angle };
+
+        // Draw sky-speed axis dots along bottom X & left Y edges (classic Spribe speed cue)
+        const speedOffset = (now * 0.045) % 44;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        for (let x = w - 20 - speedOffset; x > 18; x -= 44) {
+          ctx.beginPath();
+          ctx.arc(x, h - 7, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(100, 190, 255, 0.55)';
+        for (let y = 18 + (speedOffset % 36); y < h - 16; y += 36) {
+          ctx.beginPath();
+          ctx.arc(9, y, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Shaded red area + curve trail synced cleanly to oscillating plane tail
+        const tailX = px - 14;
+        const tailY = py + 8;
         ctx.beginPath();
         ctx.moveTo(0, h);
-        ctx.quadraticCurveTo(px * 0.6, h - 4, px, py);
-        ctx.lineTo(px, h);
+        ctx.quadraticCurveTo(tailX * 0.58, h - 4, tailX, tailY);
+        ctx.lineTo(tailX, h);
         ctx.closePath();
         ctx.fillStyle = 'rgba(208, 7, 30, .35)';
         ctx.fill();
 
         ctx.beginPath();
         ctx.moveTo(0, h);
-        ctx.quadraticCurveTo(px * 0.6, h - 4, px, py);
+        ctx.quadraticCurveTo(tailX * 0.58, h - 4, tailX, tailY);
         ctx.strokeStyle = '#e50539';
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        drawPlane(px, py, -0.22, 92);
+        drawPlane(px, py, angle, 92);
+      } else if (curPhase === 'crashed' && animEnabledRef.current) {
+        // Rapid top-right fly-away exit animation (~520ms) on crash
+        const sinceCrash = now - flyAwayStartRef.current;
+        if (sinceCrash >= 0 && sinceCrash < 550) {
+          const p = Math.min(1, sinceCrash / 520);
+          const ease = p * p;
+          const start = lastFlightPosRef.current;
+          const fx = start.x + ease * (w * 0.75 + 120);
+          const fy = start.y - ease * 130;
+          drawPlane(fx, fy, start.angle - ease * 0.14, 92);
+        }
       }
 
       rafId = requestAnimationFrame(renderFrame);
@@ -731,7 +808,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
             <div className="wait">
               <img className="partners" alt="UFC Official Partners" src={AVIATOR_PARTNERS_SVG} />
               <div className="bar">
-                <i style={{ width: `${waitPct}%` }} />
+                <i ref={barFillRef} style={{ width: '100%' }} />
               </div>
               <img className="official-img" alt="Official Game, Since 2019" src={AVIATOR_OFFICIAL_SVG} />
             </div>
@@ -1064,7 +1141,15 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
           {tab === 'top' && topM === 'rounds' ? (
             <div>
-              {topRows.length === 0 ? (
+              {topLoading ? (
+                <div style={{ textAlign: 'center', color: '#888', fontSize: 13, padding: '18px 0' }}>
+                  Loading top rounds...
+                </div>
+              ) : topError ? (
+                <div style={{ textAlign: 'center', color: '#e50539', fontSize: 13, padding: '18px 0' }}>
+                  {topError}
+                </div>
+              ) : topRows.length === 0 ? (
                 <div style={{ textAlign: 'center', color: '#777', fontSize: 13, padding: '18px 0' }}>
                   No top rounds recorded yet
                 </div>
@@ -1091,7 +1176,15 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
                 <span>Win ETB</span>
               </div>
               {tab === 'top' ? (
-                topRows.length === 0 ? (
+                topLoading ? (
+                  <div style={{ textAlign: 'center', color: '#888', fontSize: 13, padding: '18px 0' }}>
+                    Loading top wins...
+                  </div>
+                ) : topError ? (
+                  <div style={{ textAlign: 'center', color: '#e50539', fontSize: 13, padding: '18px 0' }}>
+                    {topError}
+                  </div>
+                ) : topRows.length === 0 ? (
                   <div style={{ textAlign: 'center', color: '#777', fontSize: 13, padding: '18px 0' }}>
                     No top wins recorded yet
                   </div>
@@ -1112,6 +1205,10 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
                     );
                   })
                 )
+              ) : activeFeed.length === 0 ? (
+                <div style={{ textAlign: 'center', color: '#777', fontSize: 13, padding: '18px 0' }}>
+                  {tab === 'prev' ? 'No bets in previous round' : 'No bets placed in this round yet'}
+                </div>
               ) : (
                 activeFeed.slice(0, 40).map((b) => (
                   <div className={`r${b.win > 0 ? ' wn' : ''}`} key={b.id}>

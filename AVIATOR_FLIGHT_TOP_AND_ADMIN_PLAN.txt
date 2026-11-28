@@ -1,0 +1,36 @@
+================================================================================
+AVIATOR TOP TABS, FLIGHT PHYSICS & INDUSTRY ADMIN PLAN (4 SAFE PHASES)
+================================================================================
+
+ZERO-IMPACT FIREWALL:
+- 0 DB migrations / 0 DDL changes.
+- 0 edits to Bingo (BingoGameEngine, BingoPage, bingo.css).
+- 0 edits to Keno (KenoGameEngine, keno.ts, kenoSocket.ts, admin_keno.ts, KenoAdminDesk).
+- 0 edits to Wallets (PostgresWalletAdapter, AviatorWalletAdapter, WalletContext, wallet.ts).
+- 0 edits to existing Admin desks (DashboardOverview, Cashflow, Cashier, Bonus*, Bots, Users).
+- 0 edits to Aviator Provably Fair RNG math or Idle-Room 0-DB-write guard.
+
+4 MANAGEABLE PHASES:
+- PHASE 1 (Top Tabs SQL Fix & 60fps Freeze Removal):
+  * server/routes/aviator.ts (/top-bets real users join COALESCE(telegram_id, phone, id))
+  * src/pages/AviatorPage.tsx (barFillRef direct DOM width, 0 React re-renders/frame,
+    clean loading/error state on Top X/Win/Rounds x Day/Month/Year)
+  * Verify: tsc --noEmit + npm.cmd run build
+
+- PHASE 2 (Authentic Spribe Plane Oscillation, Rotating Rays & Crash Fly-Away):
+  * src/pages/AviatorPage.tsx + src/styles/aviator.css (purely client canvas/CSS)
+  * Takeoff climb -> continuous upper-right hover/sine-wave oscillation + scrolling
+    X/Y axis speed dots + rotating conic rays -> ~550ms top-right crash fly-away.
+  * Verify: tsc --noEmit + npm.cmd run build
+
+- PHASE 3 (Additive Aviator Admin Backend):
+  * server/game/AviatorGameEngine.ts (getAdminSnapshot + togglePause only)
+  * server/routes/admin_aviator.ts (/overview, /rounds, /bets, /toggle-pause, /feature-flag)
+  * server/server.ts (1-line mount)
+  * Verify: tsc --noEmit + test_aviator_guards.ts
+
+- PHASE 4 (Industry-Standard Aviator Admin UI + Full Regression & Staging Deploy):
+  * src/services/apiClient.ts + AviatorAdminDesk.tsx + AdminSidebar.tsx + AdminPage.tsx
+  * git diff audit (0 protected files modified) + tsc + build + all 6 test suites +
+    push to staging + live verification on https://lomi-bingo-staging.onrender.com.
+================================================================================

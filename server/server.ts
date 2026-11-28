@@ -22,6 +22,7 @@ import { adminRewardsRouter } from './routes/admin_rewards.ts';
 import telegramBotRouter from './routes/telegramBot.ts';
 import kenoRouter from './routes/keno.ts';
 import aviatorRouter from './routes/aviator.ts';
+import { adminAviatorRouter } from './routes/admin_aviator.ts';
 import { setupGameSockets } from './sockets/gameSocket.ts';
 import { setupKenoSockets } from './sockets/kenoSocket.ts';
 import { setupAviatorSockets } from './sockets/aviatorSocket.ts';
@@ -330,6 +331,7 @@ app.use('/api/admin/telegram', telegramBotRouter);
 app.use('/api/telegram', telegramBotRouter);
 app.use('/api/keno', kenoRouter);
 app.use('/api/aviator', aviatorRouter);
+app.use('/api/admin/aviator', adminAviatorRouter);
 
 // Public Inbound Telegram Webhook aliases (accepts /api/telegram-webhook, /api/telegram/webhook, /telegram-webhook)
 app.post(['/api/telegram-webhook', '/api/telegram/webhook', '/telegram-webhook'], async (req, res) => {

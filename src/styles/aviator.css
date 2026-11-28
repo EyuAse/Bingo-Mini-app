@@ -148,10 +148,21 @@
   border: 1px solid #1f1f1f;
 }
 
+@keyframes av-rays-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .aviator-page .rays {
   position: absolute;
-  inset: 0;
-  background: repeating-conic-gradient(from 0deg at 50% 70%, #1c1c1c 0 7deg, #050505 7deg 14deg);
+  left: -55%;
+  top: -55%;
+  width: 210%;
+  height: 210%;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, #1c1c1c 0 7deg, #050505 7deg 14deg);
+  transform-origin: 50% 50%;
+  animation: av-rays-spin 45s linear infinite;
+  pointer-events: none;
 }
 
 .aviator-page canvas {

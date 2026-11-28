@@ -16,6 +16,8 @@ export type AdminTab =
   | 'bot-engine'
   | 'keno-dashboard'
   | 'keno-ledger'
+  | 'aviator-dashboard'
+  | 'aviator-ledger'
   | 'cartelas'
   | 'telegram-bot';
 
@@ -118,6 +120,15 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       subItems: [
         { id: 'keno-dashboard', label: 'Keno Dashboard', statusTag: 'Live' },
         { id: 'keno-ledger', label: 'Rounds & Tickets', statusTag: 'Audit' }
+      ]
+    },
+    {
+      id: 'aviator-game',
+      label: 'Aviator Crash',
+      iconPath: IC.bolt,
+      subItems: [
+        { id: 'aviator-dashboard', label: 'Aviator Dashboard', statusTag: 'Live' },
+        { id: 'aviator-ledger', label: 'Rounds & Bets', statusTag: 'Audit' }
       ]
     },
     {

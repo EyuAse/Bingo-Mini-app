@@ -90,6 +90,7 @@ export class AviatorGameEngine extends EventEmitter {
   private loopTimer: NodeJS.Timeout | null = null;
   private phaseTimeout: NodeJS.Timeout | null = null;
   private initialized: boolean = false;
+  private isPaused: boolean = false;
 
   public setOnlineCount(count: number): void {
     const safeCount = Math.max(0, count);
@@ -181,6 +182,11 @@ export class AviatorGameEngine extends EventEmitter {
     // Global room state omits myBets so client slots aren't overwritten
     this.emit('state', this.getPublicState());
     this.emit('bets_update', this.getBetsBroadcastPayload());
+
+    if (this.isPaused) {
+      this.waitEndsAt = Date.now();
+      return;
+    }
 
     this.phaseTimeout = setTimeout(() => {
       this.startFlyingPhase();
@@ -630,6 +636,51 @@ export class AviatorGameEngine extends EventEmitter {
       base.myBets = this.getUserActiveBets(userId);
     }
     return base;
+  }
+
+  public togglePause(paused?: boolean): boolean {
+    const next = typeof paused === 'boolean' ? paused : !this.isPaused;
+    this.isPaused = next;
+    if (!next && this.phase === 'waiting' && !this.phaseTimeout) {
+      this.startWaitingPhase();
+    }
+    return this.isPaused;
+  }
+
+  public getAdminLiveSnapshot() {
+    let activeBetsCount = 0;
+    let totalActiveStakedETB = 0;
+    let liveExposureETB = 0;
+    let cashedOutCount = 0;
+    let totalCashedOutETB = 0;
+
+    for (const bet of this.realBets.values()) {
+      if (bet.status === 'cancelled' || bet.status === 'refunded') continue;
+      if (bet.status === 'active') {
+        activeBetsCount++;
+        totalActiveStakedETB += bet.betAmount;
+        liveExposureETB += bet.betAmount * this.currentMultiplier;
+      } else if (bet.status === 'cashed_out') {
+        cashedOutCount++;
+        totalCashedOutETB += bet.payoutAmount;
+      }
+    }
+
+    return {
+      phase: this.phase,
+      roundNumber: this.roundNumber,
+      currentMultiplier: this.currentMultiplier,
+      crashPoint: this.phase === 'crashed' ? this.crashPoint : null,
+      serverSeedHash: this.serverSeedHash,
+      onlinePlayers: this.onlinePlayersCount,
+      activeBetsCount,
+      totalActiveStakedETB: Number(totalActiveStakedETB.toFixed(2)),
+      liveExposureETB: Number(liveExposureETB.toFixed(2)),
+      cashedOutCount,
+      totalCashedOutETB: Number(totalCashedOutETB.toFixed(2)),
+      isPaused: this.isPaused,
+      theoreticalRtpPercent: 96.5
+    };
   }
 
   private clearTimers(): void {

@@ -9,6 +9,7 @@ import { PlayerAccountsDesk } from '../components/admin/PlayerAccountsDesk.tsx';
 import { BotAccountsDesk } from '../components/admin/BotAccountsDesk.tsx';
 import { CartelasDesk } from '../components/admin/CartelasDesk.tsx';
 import { KenoAdminDesk } from '../components/admin/KenoAdminDesk.tsx';
+import { AviatorAdminDesk } from '../components/admin/AviatorAdminDesk.tsx';
 import { TelegramBotDesk } from '../components/admin/TelegramBotDesk.tsx';
 import { BotEngineControllerDesk } from '../components/admin/BotEngineControllerDesk.tsx';
 import { OfficialAccountsDesk } from '../components/admin/OfficialAccountsDesk.tsx';
@@ -34,6 +35,8 @@ const TAB_TITLES: Record<AdminTab, string> = {
   cartelas: '🗂️ 400 Cartelas',
   'keno-dashboard': '🎱 Keno Dashboard',
   'keno-ledger': '🎟️ Keno Rounds & Tickets',
+  'aviator-dashboard': '✈️ Aviator Dashboard',
+  'aviator-ledger': '🚀 Aviator Rounds & Bets',
   'telegram-bot': '📢 Telegram Bot & Ads'
 };
 
@@ -104,6 +107,12 @@ export const AdminPage: React.FC = () => {
           )}
           {activeTab === 'keno-ledger' && (
             <KenoAdminDesk view="ledger" onNavigateView={setActiveTab} />
+          )}
+          {activeTab === 'aviator-dashboard' && (
+            <AviatorAdminDesk view="dashboard" onNavigateView={setActiveTab} />
+          )}
+          {activeTab === 'aviator-ledger' && (
+            <AviatorAdminDesk view="ledger" onNavigateView={setActiveTab} />
           )}
           {activeTab === 'cartelas' && <CartelasDesk />}
           {activeTab === 'telegram-bot' && <TelegramBotDesk />}

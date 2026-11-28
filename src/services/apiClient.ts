@@ -671,6 +671,68 @@ export const apiClient = {
       return handleResponse<{ success: boolean; featureFlag: any; snapshot: any }>(res);
     },
 
+    // --- Aviator Crash Admin Backoffice ---
+    async getAviatorOverview(period: string = 'today') {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/aviator/overview?period=${encodeURIComponent(period)}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; snapshot: any; kpis: any; recentRounds: any[]; featureFlag?: any }>(res);
+    },
+
+    async getAviatorRounds(params: { page?: number; limit?: number; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/aviator/rounds?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; rounds: any[]; pagination: any }>(res);
+    },
+
+    async getAviatorBets(params: { page?: number; limit?: number; status?: string; funding?: string; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.status) qs.set('status', params.status);
+      if (params.funding) qs.set('funding', params.funding);
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/aviator/bets?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; bets: any[]; pagination: any }>(res);
+    },
+
+    async toggleAviatorPause(paused?: boolean) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/aviator/toggle-pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify({ paused })
+      });
+      return handleResponse<{ success: boolean; isPaused: boolean }>(res);
+    },
+
+    async updateAviatorFeatureFlag(payload: {
+      status: 'disabled' | 'canary' | 'enabled' | 'maintenance';
+      rolloutPercent: number;
+      allowedUserIds: string[];
+      minBet?: number;
+      maxBet?: number;
+      maxPayoutPerTicket?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/aviator/feature-flag`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; featureFlag: any }>(res);
+    },
+
     // --- Official Deposit Accounts (Rails) ---
     async getOfficialAccounts() {
       const adminHeaders = await getAdminAuthHeader();

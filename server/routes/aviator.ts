@@ -110,16 +110,25 @@ router.get('/top-bets', async (req, res) => {
     const orderCol = metric === 'win' ? 'b.payout_amount' : 'b.cashout_multiplier';
     const bRes = await query<any>(
       `SELECT b.id, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.created_at,
-              COALESCE(u.first_name, u.username, 'Player') AS player_name
+              COALESCE(u.telegram_id::text, u.phone, u.id::text, 'Player') AS player_identifier
        FROM aviator_bets b
-       JOIN users u ON u.id = b.user_id
+       LEFT JOIN users u ON u.id = b.user_id
        WHERE b.status = 'cashed_out' AND b.created_at >= NOW() - $1::interval
-       ORDER BY ${orderCol} DESC NULLS LAST
+       ORDER BY ${orderCol} DESC NULLS LAST, b.created_at DESC
        LIMIT 20`,
       [interval]
     );
-    return res.json({ success: true, metric, period, rows: bRes.rows });
+    const rows = bRes.rows.map((r: any) => {
+      const rawId = String(r.player_identifier || 'Player').replace(/\D/g, '') || String(r.player_identifier || 'Player');
+      const masked = rawId.length >= 2 ? `${rawId.slice(0, 1)}***${rawId.slice(-1)}` : `${rawId}***`;
+      return {
+        ...r,
+        player_name: masked
+      };
+    });
+    return res.json({ success: true, metric, period, rows });
   } catch (err: any) {
+    console.error('❌ [API /aviator/top-bets Error]:', err?.message || err);
     return res.status(500).json({ success: false, error: err?.message || 'Failed to load top bets' });
   }
 });
