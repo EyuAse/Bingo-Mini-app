@@ -13,6 +13,24 @@ import { checkIfUserSuspended, type AuthUser } from '../middleware/auth.ts';
 const JWT_SECRET = process.env.JWT_SECRET || 'lomi_bingo_super_secret_production_key_2026_et';
 const AVIATOR_ROOM = 'aviator:room';
 
+function resolveAviatorDisplayName(user: AuthUser): string {
+  const candidates = [
+    user.fullName,
+    user.telegramUsername,
+    user.phone,
+    user.telegramId ? String(user.telegramId) : '',
+    user.id
+  ];
+  for (const raw of candidates) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (lower === 'player' || lower === 'telegram user' || lower === 'user') continue;
+    return clean;
+  }
+  return 'Player';
+}
+
 function verifyJwtToken(token?: string | null): AuthUser | null {
   if (!token || typeof token !== 'string') return null;
   const cleaned = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
@@ -158,7 +176,7 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
             return reply({ success: false, error: 'Account suspended' });
           }
 
-          const displayName = verifiedUser.firstName || verifiedUser.username || 'Player';
+          const displayName = resolveAviatorDisplayName(verifiedUser);
           const result = await engine.placeBet(
             verifiedUser.id,
             verifiedUser.telegramId || null,
