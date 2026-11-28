@@ -162,8 +162,8 @@ export const AviatorModalRouter: React.FC<ModalRouterProps> = ({
 
   const [limits, setLimits] = useState<{ minBet: number; maxBet: number; maxPayout: number }>({
     minBet: 1,
-    maxBet: 10000,
-    maxPayout: 100000
+    maxBet: 500,
+    maxPayout: 20000
   });
 
   const [seedMode, setSeedMode] = useState<'random' | 'manual'>('random');
@@ -188,8 +188,8 @@ export const AviatorModalRouter: React.FC<ModalRouterProps> = ({
         .then((res) => {
           setLimits({
             minBet: Number(res.minBet ?? 1),
-            maxBet: Number(res.maxBet ?? 10000),
-            maxPayout: Number(res.maxPayoutPerTicket ?? 100000)
+            maxBet: Number(res.maxBet ?? 500),
+            maxPayout: Number(res.maxPayoutPerTicket ?? 20000)
           });
         })
         .catch(() => {});

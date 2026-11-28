@@ -66,8 +66,8 @@ export class KenoGameEngine extends EventEmitter {
   public readonly DRAW_BALL_INTERVAL_MS = 1200;
   public readonly SETTLEMENT_SECONDS = 6;
   public readonly MIN_BET = 2.00;
-  public readonly MAX_TICKET_BET = 500.00;
-  public readonly MAX_ROUND_BET = 1000.00;
+  public readonly MAX_TICKET_BET = 300.00;
+  public readonly MAX_ROUND_BET = 600.00;
   public readonly TARGET_RTP = 0.90;
   public readonly MAX_TICKET_PAYOUT = 50000.00;
   private readonly RTP_WINDOW_SIZE = 100;

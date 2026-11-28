@@ -37,7 +37,7 @@ router.get('/feature-flag', async (req, res) => {
       playable: false,
       status: 'disabled',
       minBet: 2,
-      maxBet: 500,
+      maxBet: 300,
       maxPayoutPerTicket: 50000
     });
   }

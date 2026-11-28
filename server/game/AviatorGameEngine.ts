@@ -621,7 +621,7 @@ export class AviatorGameEngine extends EventEmitter {
     this.settlingKeys.add(key);
     try {
       const access = await evaluateGameAccess('aviator', resolvedId, null);
-      const maxCap = access.maxPayoutPerTicket || 100000;
+      const maxCap = access.maxPayoutPerTicket || 20000;
       const payout = computeCappedPayout(bet.betAmount, mult, maxCap);
 
       bet.status = 'cashed_out';

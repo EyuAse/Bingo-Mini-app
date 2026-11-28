@@ -66,7 +66,7 @@ export function multiplierAtElapsedMs(elapsedMs: number): number {
 export function computeCappedPayout(
   betAmount: number,
   multiplier: number,
-  maxPayoutPerBet: number = 100000
+  maxPayoutPerBet: number = 20000
 ): number {
   const raw = Number((betAmount * multiplier).toFixed(2));
   return Math.min(maxPayoutPerBet, Math.max(0, raw));
