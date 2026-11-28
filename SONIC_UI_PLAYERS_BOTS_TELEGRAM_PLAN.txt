@@ -1,0 +1,169 @@
+================================================================================
+LOMI BINGO — PHASE 4B PLAN: KENO DISPLAY-NOTICE HOTFIX + FULL SONIC UI/FEATURES
+(PLAYERS, BOTS, TELEGRAM & APP SUSPENSION LOCK — STAGING ONLY, ZERO ERRORS)
+================================================================================
+Target Branch: staging ONLY (https://lomi-bingo-staging.onrender.com)
+Database Target: Neon Staging ONLY (Additive migration applied FIRST)
+
+================================================================================
+SECTION 0 — VERIFIED ROOT CAUSE OF THE KENO "DISPLAY NOTICE" ERROR + FIX PLAN
+================================================================================
+Symptom Observed:
+  Opening Keno shows `<ErrorBoundary componentName="ApplicationRoot">`
+  (`src/components/common/ErrorBoundary.tsx` lines 51-73):
+  "⚠️ Display Notice — Something temporarily interrupted this view.
+   Your balance and tickets remain 100% safe. [🔄 Refresh View]"
+
+Verified Root Cause Chain (4 interacting bugs across Staging server & lazy loading):
+  1. Staging Server Caches `index.html` for 1 Hour (`server/server.ts:338`):
+     `app.use(express.static(distPath, { maxAge: '1h' }))` serves `/` and
+     `dist/index.html` with `Cache-Control: public, max-age=3600` BEFORE the
+     `no-cache` fallback handler on lines 339-352 is ever reached (confirmed via
+     live `curl.exe -sI https://lomi-bingo-staging.onrender.com/`).
+     When Staging redeployed Admin UI Phases 1-4 (`afd0dd7` built new chunk
+     `KenoPage-B9eqyDSa.js`), Telegram WebView kept serving the cached previous
+     `index.html` referencing the obsolete `KenoPage-<oldhash>.js` chunk.
+  2. Missing Lazy Chunk Returns `200 OK text/html` (`server/server.ts:339-350`):
+     When cached `index.html` executes `React.lazy(() => import('./pages/KenoPage.tsx'))`
+     (`src/App.tsx:26`), the request for `/assets/KenoPage-<oldhash>.js` misses
+     `express.static` and hits the SPA catch-all, which only skips `/api`,
+     `/socket.io`, and `/telegram-webhook` — NOT `/assets/*` or `.js`/`.css`.
+     Express responds `HTTP/1.1 200 OK` with `Content-Type: text/html; charset=utf-8`
+     (confirmed live via `curl.exe -sI .../assets/KenoPage-stalehash.js`).
+     The browser rejects the ES module import (`Failed to fetch dynamically
+     imported module` / invalid MIME `text/html`), crashing into `ApplicationRoot`.
+  3. No Stale-Chunk Reload Guard (`src/App.tsx`):
+     Neither `KenoPage` nor `AdminPage` has a `lazyWithRetry` reload guard or
+     `vite:preloadError` listener when a dynamic chunk fails after a deploy.
+  4. `🔄 Refresh View` Button Loops Instead of Reloading (`ErrorBoundary.tsx:28-30`):
+     `handleReset` only calls `this.setState({ hasError: false, error: null })`
+     without reloading `window.location`, so clicking Refresh View re-runs the
+     same broken stale chunk import and immediately crashes back to Display Notice.
+
+Backend & Component Health Audit (Confirmed Clean):
+  - `KenoPage.tsx` (zero diff vs reference), `KenoContext.tsx`, `WebAudioEngine.ts`,
+    `keno.css`, live `/api/keno/state`, `/api/keno/stats`, and Staging user
+    `2005113062` (`a54f7002-...`) `/api/keno/history` all return valid payloads
+    with zero JS/Hook/runtime errors once fresh assets load.
+
+Phase 4B-0 — Zero-Error Keno & Lazy-Chunk Fix (Executed FIRST on Staging):
+  1. `server/server.ts` (Staging static handler lines 336-352):
+     - Add `setHeaders` inside `express.static` so `.html` / `/` ALWAYS send
+       `Cache-Control: no-cache, no-store, must-revalidate` (matching `public/_headers`),
+       while hashed `/assets/*` JS/CSS files keep immutable/cache headers.
+     - In the fallback middleware, return `404 Not Found` for missing `/assets/*`
+       or static file extensions (`.js`, `.mjs`, `.css`, `.map`, `.png`, `.jpg`,
+       `.jpeg`, `.svg`, `.mp3`, `.woff2`, `.json`) so stale chunks never get `text/html`.
+  2. `src/App.tsx` & `src/pages/KenoPage.tsx`:
+     - Replace bare `React.lazy` for `KenoPage` & `AdminPage` with `lazyWithRetry()`
+       (bounded 1x `window.location.reload()` guarded by `sessionStorage` timestamp
+       to fetch the latest `index.html` cleanly) + `vite:preloadError` listener.
+     - Wrap `<KenoPage />` in its own `<ErrorBoundary componentName="KenoPage">`
+       and add defensive `(t.selectedNumbers || [])` fallbacks in `KenoPage.tsx`
+       (lines 592, 605, 627, 732, 1065, 1090).
+  3. `src/components/common/ErrorBoundary.tsx`:
+     - Update `handleReset` (`🔄 Refresh View`) so chunk-load / dynamic-import errors
+       (or any fallback reload needed) trigger `window.location.reload()` instead of
+       looping the stale React tree.
+
+================================================================================
+SECTION 1 — COMPLETE FEATURE INVENTORY OF SONIC PLAYER ACCOUNTS (VERIFIED)
+================================================================================
+1. KPIs & Directory Search:
+   - 4 KPI cards: Total Players, Active Players (+ Online Now), Total Cash &
+     Bonus Float, Needs Attention (Suspended + Under Review).
+   - Server-side search (name, phone, @username, telegram_id, UUID), Status tabs
+     (`All`, `Active`, `Suspended`, `Under review`), Source filter (`All`,
+     `Direct`, `Referral`), Sort (`Newest`, `Highest balance`, `Most games`),
+     Pagination, and filtered `Export CSV` (`lomi_players_*.csv`).
+2. Deep-Dive Player Dossier (Right Split-Pane):
+   - Identity header (initials avatar, name, UUID, phone/TG status, badge)
+   - 4 stat cards (Withdrawable Wallet, Bonus Wallet, Referrals Count, Net Result)
+   - Overview tab: Phone/TG link, Referral code & count, Joined & Last Active,
+     Total Deposits (`deposit_requests`), Total Withdrawals (`withdrawal_requests`),
+     Total Staked, Total Won, Bingo Played breakdown, Keno Played breakdown,
+     plus Internal Compliance Notes (`POST /:id/notes`)
+   - Transactions tab: Recent `wallet_transactions` ledger rows
+   - Games tab: All / Bingo / Keno filter showing Bingo cartelas + Keno tickets
+   - Audit log tab: Full `player_audit_logs` history
+3. Full Action Modals & End-to-End Enforcement:
+   - Suspend / Reactivate (`POST /:id/status`):
+     * Suspend Modal (6 reasons + optional note + Notify player via Telegram Bot)
+     * Reactivate 1-click button (immediately restores access)
+     * Enforced at ALL 4 App Entry & Play Layers:
+       1) API Middleware (`requireAuth` in `server/middleware/auth.ts`): 10s cached
+          `userStatusCache` + `markUserSuspended`/`markUserActive` returning
+          `403 ACCOUNT_SUSPENDED` strictly for `'suspended'` accounts
+          (`admin` & `cashier` bypass; active players unaffected; `try/catch`
+          fail-safe against transient DB blips).
+       2) Auth Endpoints (`server/routes/auth.ts` additive fields ONLY):
+          Return `status: userRow.status || 'active'` and `suspendReason` inside
+          `/telegram`, `/login`, `/register`, `/me` + unblocked `GET /api/auth/status`.
+       3) Bingo & Keno Socket Play Guards (`gameSocket.ts` & `kenoSocket.ts`):
+          Check `checkIfUserSuspended(userId)` ONLY on player identify / Bingo
+          card purchase / Keno ticket bet — zero Bingo/Keno engine math edits.
+       4) Immediate Frontend Lock Screen (`AuthContext.tsx` + `AccountSuspendedModal.tsx`
+          + `App.tsx`): Listens for `status === 'suspended'` & live Socket.IO
+          events (`user_account_suspended`, `user_account_activated`, etc.), locks
+          Games/Bingo/Keno/Wallet/Deposit/Withdraw (NEVER `#admin`), polls
+          `/api/auth/status` every 1.5s, and auto-unlocks when reactivated.
+   - Adjust Balance Modal (`POST /:id/adjust-balance`):
+     * Credit (+) or Debit (-) Withdrawable OR Bonus wallet inside `withTransaction`
+       + `FOR UPDATE` row lock (overdraft guard) + immutable `wallet_transactions`
+       + `player_audit_logs` + real-time `user_${id}_balance` sync + optional TG DM.
+   - Direct Telegram Bot Message Modal (`POST /:id/message`):
+     * 4 Lomi Bingo quick templates + HTML editor -> `telegramBotService.sendMessage(tgId, html)`
+       inside `try/catch` + logs `player_audit_logs`.
+
+================================================================================
+SECTION 2 — APP IMPACT AUDIT & STRICT NON-INTERFERENCE GUARANTEES
+================================================================================
+Will Phase 4B affect Bingo, Keno, Wallets, Deposits, Auth, or Admin? NO:
+  [x] ZERO edits to `BingoGameEngine.ts`, `ethiopianBotRoster.ts`, `cartelaGenerator.ts`
+      (Room 10 0-50 hourly schedule, night 01:00-06:00 0-bot 45s wait, Rooms 20/50/100
+      human-only P2P isolation, 15-25 ball draw, and 80/20 pot split 100% intact).
+  [x] ZERO edits to `KenoGameEngine.ts`, `kenoMath.ts`, `provablyFair.ts`, `keno.ts`
+      (Certified payout matrix, 80-ball draw loop, and canary visibility untouched).
+  [x] ZERO edits to `server/routes/wallet.ts`, `WalletContext.tsx`, `DepositPage.tsx`, `WithdrawPage.tsx`.
+  [x] ZERO edits to `server/routes/auth.ts` login/registration/admin-login validation
+      (ONLY adds `status`, `suspendReason` fields on JSON response + `GET /status`).
+  [x] ZERO queries to missing Sonic tables (`coin_wallets`, `agent_profiles`,
+      `u.agent_id`, `agent_deposit_requests`, `agent_withdrawal_requests`).
+  [x] CSS for `.players-enqu-root`, `.tgp`, & Bot desk stays strictly inside lazy `AdminPage`.
+  [x] Staging branch ONLY (`main` and production DB untouched).
+
+================================================================================
+SECTION 3 — SUB-PHASES (STAGING ONLY)
+================================================================================
+Phase 4B-0 — Fix Keno "Display Notice" Stale-Chunk & Server Cache Bug (FIRST)
+  1. Fix `server/server.ts` Staging `express.static` `.html` no-cache + 404 for missing `/assets/*`.
+  2. Add `lazyWithRetry` + `vite:preloadError` reload recovery & localized Keno `<ErrorBoundary>` in `src/App.tsx`.
+  3. Update `ErrorBoundary.tsx` `Refresh View` reload recovery + defensive array guards in `KenoPage.tsx`.
+  4. Build, push to `origin staging`, and verify Keno opens cleanly on `@LomibingoTestBot`.
+
+Phase 4B-1 — Additive DB Migration (Staging FIRST) + Backend Player/Auth/Bot APIs
+  1. Run `20261128_player_compliance_tables.sql` on Neon Staging ONLY (`users.suspend_reason`,
+     `suspended_at`, `last_login_at`, `player_notes`, `player_audit_logs`).
+  2. Export `export async function getAdminAuthHeader` in `src/services/apiClient.ts`.
+  3. Update `server/middleware/auth.ts`, `server/routes/auth.ts`, `gameSocket.ts`, `kenoSocket.ts`.
+  4. Add `server/routes/admin_players.ts` (`/api/admin/players/*`) & `GET /api/admin/bot-players`.
+
+Phase 4B-2 — Full Sonic Player Accounts Desk + App Suspension Lock Screen
+  - Port `players-enqu.css` + `PlayerAccountsDesk.tsx`, `AccountSuspendedModal.tsx`,
+    and `AuthContext.tsx` / `App.tsx` live suspension locking (excluding `#admin`).
+
+Phase 4B-3 — Full Sonic Bot Player Accounts Desk (`BotAccountsDesk.tsx`)
+  - Port Sonic split-pane telemetry + Room 10 schedule KPIs + DB win stats + `Auto-Replenish (< 50 ETB)`.
+
+Phase 4B-4 — Full Sonic Telegram Bot & Ads Studio (`TelegramBotDesk.tsx`)
+  - Port Sonic's 5-tab `.tgp` Enqu studio + live preview + quick presets wired to `/api/admin/telegram/*`.
+
+Verification Gate Before Phase 5:
+  - `npx.cmd tsc --noEmit` -> 0 errors & `npm.cmd run build` -> clean chunks
+  - Pass `test_keno_guards.ts`, `test_keno_rtp_guard.ts`, `test_keno_neon_staging.ts`,
+    `test_night_zero_bot_waiting.ts`, `test_room10_hourly_schedule.ts`,
+    `test_phase3_dynamic_probability.ts`
+  - Verify live on Staging (`#admin` + `@LomibingoTestBot`): Keno opens with 0 errors,
+    Suspend/Reactivate locks & auto-unlocks app, Adjust Balance updates wallet live,
+    Notes, Telegram DM, CSV Export, Bot Players, and Telegram Studio all clean.
+================================================================================

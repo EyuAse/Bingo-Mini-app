@@ -3,9 +3,16 @@ import { query, withTransaction, getDatabaseStorageStats } from '../db.ts';
 import { requireAdmin, AuthenticatedRequest } from '../middleware/auth.ts';
 import { io } from '../io.ts';
 import { gameEngine } from '../game/BingoGameEngine.ts';
+import {
+  ETHIOPIAN_200_BOT_ROSTER,
+  getRoom10HourlyBounds,
+  calculateRoom10TargetBots
+} from '../game/ethiopianBotRoster.ts';
 import { exportDatabaseBackup } from '../scripts/backup_database.ts';
+import { adminKenoRouter } from './admin_keno.ts';
 
 const router = Router();
+router.use('/keno', adminKenoRouter);
 
 /**
  * Get All Real Users from Neon DB
@@ -412,8 +419,28 @@ router.post('/deposits/:id/approve', requireAdmin, async (req: AuthenticatedRequ
         if (refRes.rows.length > 0) {
           const refRecord = refRes.rows[0];
           referrerId = refRecord.referrer_id;
-          // Calculate 10% flat bonus
-          referralBonusAmount = Math.round(amount * 0.10 * 100) / 100;
+
+          let refEnabled = true;
+          let refPercent = 10;
+          let refMinDeposit = 50;
+          let refMaxCap = 500;
+          try {
+            const cfgRes = await client.query(
+              `SELECT ref_bonus_enabled, ref_bonus_percent, ref_min_deposit, ref_max_cap FROM bonus_reward_settings WHERE id = 1`
+            );
+            if (cfgRes.rows.length > 0) {
+              refEnabled = Boolean(cfgRes.rows[0].ref_bonus_enabled);
+              refPercent = Math.max(0, Math.min(100, parseFloat(cfgRes.rows[0].ref_bonus_percent ?? '10')));
+              refMinDeposit = Math.max(0, parseFloat(cfgRes.rows[0].ref_min_deposit ?? '50'));
+              refMaxCap = Math.max(0, parseFloat(cfgRes.rows[0].ref_max_cap ?? '500'));
+            }
+          } catch {}
+
+          // Calculate dynamic referral bonus with min deposit & max cap guards
+          referralBonusAmount =
+            refEnabled && amount >= refMinDeposit
+              ? Math.min(refMaxCap, Math.round(amount * (refPercent / 100) * 100) / 100)
+              : 0;
 
           if (referralBonusAmount > 0 && referrerId) {
             // Credit referrer's BONUS wallet (for gameplay only, non-withdrawable directly)
@@ -433,7 +460,7 @@ router.post('/deposits/:id/approve', requireAdmin, async (req: AuthenticatedRequ
                 referrerId,
                 referralBonusAmount,
                 refBonusRef,
-                `Referral Bonus (10% of friend's 1st deposit of ${amount.toFixed(2)} ETB) - Game Play Bonus`
+                `Referral Bonus (${refPercent}% of friend's 1st deposit of ${amount.toFixed(2)} ETB) - Game Play Bonus`
               ]
             );
 
@@ -446,7 +473,7 @@ router.post('/deposits/:id/approve', requireAdmin, async (req: AuthenticatedRequ
             );
 
             referralBonusPaid = true;
-            console.log(`🎁 [Referral Bonus] Credited 10% (${referralBonusAmount} ETB) bonus to referrer ${referrerId}`);
+            console.log(`🎁 [Referral Bonus] Credited ${refPercent}% (${referralBonusAmount} ETB) bonus to referrer ${referrerId}`);
           }
         }
       }
@@ -738,6 +765,198 @@ router.get('/stats', requireAdmin, async (_req, res) => {
   } catch (error: any) {
     console.error('❌ [Admin Stats Error]:', error);
     return res.status(500).json({ success: false, error: 'Failed to retrieve stats' });
+  }
+});
+
+function getEthiopianWindowLabels(min: number, max: number): {
+  windowLabelEnglish: string;
+  windowLabelAmharic: string;
+  isSleepMode: boolean;
+} {
+  if (max === 0) {
+    return {
+      windowLabelEnglish: '01:00 AM - 06:00 AM (Sleep Mode)',
+      windowLabelAmharic: 'ከ ሌሊቱ 7:00 – እስከ ንጋቱ 12:00',
+      isSleepMode: true
+    };
+  }
+  if (min === 10 && max === 15) {
+    return {
+      windowLabelEnglish: '06:00 AM - 08:00 AM (Morning Warmup)',
+      windowLabelAmharic: 'ከ ንጋቱ 12:00 – እስከ ጠዋቱ 2:00',
+      isSleepMode: false
+    };
+  }
+  if (min === 15 && max === 20) {
+    return {
+      windowLabelEnglish: '08:00 AM - 11:00 AM (Morning Traffic)',
+      windowLabelAmharic: 'ከ ጠዋቱ 2:00 – እስከ 5:00',
+      isSleepMode: false
+    };
+  }
+  if (min === 20 && max === 30) {
+    return {
+      windowLabelEnglish: '11:00 AM - 01:00 PM (Lunchtime Rush)',
+      windowLabelAmharic: 'ከ 5:00 – እስከ 7:00',
+      isSleepMode: false
+    };
+  }
+  if (min === 35 && max === 40) {
+    return {
+      windowLabelEnglish: '01:00 PM - 03:00 PM (Afternoon Crowd)',
+      windowLabelAmharic: 'ከ 7:00 – እስከ 9:00',
+      isSleepMode: false
+    };
+  }
+  if (min === 40 && max === 50) {
+    return {
+      windowLabelEnglish: '03:00 PM - 11:00 PM (Prime-Time Peak)',
+      windowLabelAmharic: 'ከ 9:00 – እስከ ምሽቱ 5:00',
+      isSleepMode: false
+    };
+  }
+  return {
+    windowLabelEnglish: '11:00 PM - 01:00 AM (Late Night Taper)',
+    windowLabelAmharic: 'ከ ምሽቱ 5:00 – እስከ ሌሊቱ 7:00',
+    isSleepMode: false
+  };
+}
+
+/**
+ * GET /api/admin/bot-players
+ * Real-time Ethiopian Standby Bot Roster & Live Room 10 Telemetry (Zero DB writes)
+ */
+router.get('/bot-players', requireAdmin, async (req, res) => {
+  try {
+    const room10 = gameEngine.getRoom('room-10');
+    const activeBotMap = new Map<string, { cartelaId: number; roundNumber: number }>();
+
+    if (room10 && Array.isArray(room10.opponentCards)) {
+      for (const opp of room10.opponentCards) {
+        if (opp && opp.botUserId) {
+          activeBotMap.set(opp.botUserId, {
+            cartelaId: opp.cartelaId,
+            roundNumber: room10.roundNumber
+          });
+        }
+      }
+    }
+
+    const roundWinsRes = await query(`
+      SELECT winner_user_ids, winner_payout
+      FROM game_rounds
+      WHERE room_id = 'room-10' AND jsonb_array_length(winner_user_ids) > 0
+      ORDER BY created_at DESC
+      LIMIT 500
+    `);
+
+    const winsByBot: Record<string, { winsCount: number; wonAmount: number }> = {};
+    let totalBotWins = 0;
+    let totalBotWonAmount = 0;
+
+    for (const row of roundWinsRes.rows) {
+      let userIds: string[] = [];
+      if (Array.isArray(row.winner_user_ids)) {
+        userIds = row.winner_user_ids;
+      } else if (typeof row.winner_user_ids === 'string') {
+        try {
+          userIds = JSON.parse(row.winner_user_ids);
+        } catch {}
+      }
+
+      const payoutPerWinner = parseFloat(row.winner_payout || '0') / Math.max(userIds.length, 1);
+
+      for (const uid of userIds) {
+        if (typeof uid === 'string' && uid.startsWith('bot_standby_')) {
+          totalBotWins++;
+          totalBotWonAmount += payoutPerWinner;
+          if (!winsByBot[uid]) {
+            winsByBot[uid] = { winsCount: 0, wonAmount: 0 };
+          }
+          winsByBot[uid].winsCount += 1;
+          winsByBot[uid].wonAmount += payoutPerWinner;
+        }
+      }
+    }
+
+    const now = new Date();
+    const bounds = getRoom10HourlyBounds(now);
+    const windowLabels = getEthiopianWindowLabels(bounds.min, bounds.max);
+    const targetBots = calculateRoom10TargetBots(room10?.dynamicBotTarget, now);
+
+    const allBots = ETHIOPIAN_200_BOT_ROSTER.map((b, idx) => {
+      const isSeated = activeBotMap.has(b.id);
+      const seatedInfo = activeBotMap.get(b.id);
+      const winData = winsByBot[b.id] || { winsCount: 0, wonAmount: 0 };
+
+      return {
+        id: b.id,
+        botCode: `BOT-${String(idx + 1).padStart(3, '0')}`,
+        name: b.name,
+        phone: b.phone,
+        gender: b.gender || (idx % 3 === 0 ? 'female' : 'male'),
+        status: isSeated ? 'Active in Room 10' : 'Standby Pool',
+        isSeated,
+        activeCartelaId: seatedInfo?.cartelaId ?? null,
+        activeRoundNumber: seatedInfo?.roundNumber ?? null,
+        totalWins: winData.winsCount,
+        totalWonAmount: Math.round(winData.wonAmount * 100) / 100,
+        source: 'Standby Pool (Room 10)',
+        joinedAt: 'Living Engine Sync',
+        lastActive: isSeated ? 'Active Now' : 'Standby'
+      };
+    });
+
+    const search = (req.query.search as string || '').trim().toLowerCase();
+    const filter = (req.query.filter as string || 'all').toLowerCase();
+
+    let filtered = allBots;
+    if (filter === 'active') {
+      filtered = filtered.filter(b => b.isSeated);
+    } else if (filter === 'top-winners') {
+      filtered = filtered.filter(b => b.totalWins > 0);
+    } else if (filter === 'female') {
+      filtered = filtered.filter(b => b.gender === 'female');
+    } else if (filter === 'male') {
+      filtered = filtered.filter(b => b.gender === 'male');
+    }
+
+    if (search) {
+      filtered = filtered.filter(
+        b =>
+          b.name.toLowerCase().includes(search) ||
+          b.phone.includes(search) ||
+          b.id.toLowerCase().includes(search) ||
+          b.botCode.toLowerCase().includes(search)
+      );
+    }
+
+    const femaleCount = ETHIOPIAN_200_BOT_ROSTER.filter(b => b.gender === 'female').length;
+    const maleCount = ETHIOPIAN_200_BOT_ROSTER.length - femaleCount;
+
+    const stats = {
+      totalBots: ETHIOPIAN_200_BOT_ROSTER.length,
+      activeInRoom: activeBotMap.size,
+      scheduleRange: `${bounds.min} - ${bounds.max} Bots`,
+      scheduleWindowLabel: windowLabels.windowLabelEnglish,
+      scheduleWindowAmharic: windowLabels.windowLabelAmharic,
+      isSleepMode: windowLabels.isSleepMode,
+      targetBots,
+      femaleCount,
+      maleCount,
+      totalBotWins,
+      totalBotWonAmount: Math.round(totalBotWonAmount * 100) / 100
+    };
+
+    return res.json({
+      success: true,
+      stats,
+      totalCount: filtered.length,
+      bots: filtered
+    });
+  } catch (error: any) {
+    console.error('❌ [Admin Bot Players Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to retrieve bot players' });
   }
 });
 

@@ -45,10 +45,18 @@ const gameList: GameCardItem[] = [
   }
 ];
 
-export const MoreGamesGrid: React.FC = () => {
-  const { showToast } = useApp();
+interface MoreGamesGridProps {
+  canShowKeno?: boolean;
+}
+
+export const MoreGamesGrid: React.FC<MoreGamesGridProps> = ({ canShowKeno = false }) => {
+  const { showToast, switchPage } = useApp();
 
   const handleGameClick = (game: GameCardItem) => {
+    if (game.id === 'fast-keno' && canShowKeno) {
+      switchPage('keno');
+      return;
+    }
     showToast(`🚀 ${game.title} is coming soon! Instant Play will be unlocked in the next release.`);
   };
 
@@ -83,11 +91,18 @@ export const MoreGamesGrid: React.FC = () => {
             <div className="game-card-thumbnail-wrap">
               <img src={game.img} alt={game.title} className="game-card-img" />
 
-              {/* Player Count & SOON Badge */}
+              {/* Player Count & SOON / LIVE Badge */}
               <div className="game-card-top-pill">
                 <i className="fa-solid fa-user-group"></i>
                 <span>{game.playerCount}</span>
-                {game.tag && <span className="tag-soon-mini">{game.tag}</span>}
+                {game.tag && (
+                  <span
+                    className="tag-soon-mini"
+                    style={game.id === 'fast-keno' && canShowKeno ? { backgroundColor: '#10b981', color: '#ffffff' } : undefined}
+                  >
+                    {game.id === 'fast-keno' && canShowKeno ? 'LIVE' : game.tag}
+                  </span>
+                )}
               </div>
             </div>
 

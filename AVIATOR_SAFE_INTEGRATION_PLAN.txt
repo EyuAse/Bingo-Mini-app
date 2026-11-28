@@ -1,0 +1,59 @@
+================================================================================
+AVIATOR SAFE INTEGRATION PLAN — RISK-AUDITED · EXACT UI CLONE · 4 PHASES
+LOMI BINGO — STAGING BRANCH & NEON STAGING DB ONLY
+================================================================================
+
+1. STRICT ZERO-TOUCH FIREWALL (0 EDITS TO PROTECTED DOMAINS)
+   - Bingo: BingoGameEngine.ts, ethiopianBotRoster.ts, cartelaGenerator.ts
+   - Keno: KenoGameEngine.ts, keno.ts, kenoSocket.ts, admin_keno.ts
+   - Wallets/Cashier: PostgresWalletAdapter.ts, WalletContext.tsx, wallet.ts, auth.ts
+   - Admin: admin.ts, AdminDashboard.tsx
+
+2. CODEBASE RISK AUDIT & CONCRETE MITIGATIONS
+   [RISK 1] Wallet Ledger Pollution:
+     PostgresWalletAdapter.ts hardcodes KENO_BET_ and "Fast Keno Round #..." in
+     wallet_transactions.
+     -> FIX: Create isolated server/db/AviatorWalletAdapter.ts with AVIATOR_BET_,
+        AVIATOR_WIN_, AVIATOR_REFUND_ codes and FOR UPDATE wallet locks.
+
+   [RISK 2] Dual-Slot & Double-Cashout Race Conditions:
+     Rapid double-taps or manual + auto cashout firing together.
+     -> FIX: Idempotency keys (${roundId}_s${slotIndex}) + per-user/slot in-memory
+        settlement lock + atomic active -> cashed_out transition.
+
+   [RISK 3] Auto-Cashout vs Crash Tie-Breaking & Latency:
+     Client clock lag vs server crash.
+     -> FIX: Server-authoritative clock; autoCashout <= crashPoint settles before
+        emitting aviator:crash; manual cashout validates phase === 'flying'.
+
+   [RISK 4] Neon Storage & Render 5 GB Bandwidth Bloat:
+     Empty rounds every 15s = 5,760 rows/day; global 100ms ticks waste bandwidth.
+     -> FIX: Idle-Room DB Guard (0 DB writes if 0 real bets) + Room-Scoped
+        'aviator:room' Socket.IO broadcasts (only players in Aviator receive ticks).
+
+   [RISK 5] Server Restart Mid-Flight Orphaned Bets:
+     -> FIX: initializeFromDatabase() refunds any orphaned active bets on boot
+        and marks the interrupted round cancelled.
+
+   [RISK 6] CSS Collision & Telegram Viewport / Demo Cheats:
+     Aviator UI Clone.html has global *, html, body, header, .panel, .row, .tabs
+     selectors + 1000 ETB click-to-refill cheat + demo text.
+     -> FIX: Scope 100% of src/styles/aviator.css under .aviator-page, add
+        'aviator' to isDedicatedGamePage in App.tsx, add Back-to-Lobby button,
+        wire real WalletContext + user_${userId}_balance, remove demo cheats/text.
+
+   [RISK 7] Bundle Size Bloat (~988 KB):
+     Aviator UI Clone.html embeds 4 base64 Roboto .woff2 fonts (~600+ KB).
+     -> FIX: Strip redundant base64 fonts & lazy-load AviatorPage via lazyWithRetry.
+
+3. 4 MANAGEABLE PHASES
+   - PHASE 1: Neon Staging Schema + AviatorWalletAdapter.ts + aviatorMath.ts +
+              test_aviator_guards.ts
+   - PHASE 2: AviatorGameEngine.ts + aviator.ts + aviatorSocket.ts +
+              minimal 4-line mount in server/server.ts
+   - PHASE 3: src/assets/aviatorAssets.ts + src/styles/aviator.css +
+              src/pages/AviatorPage.tsx + apiClient.ts + AppContext.tsx +
+              App.tsx + GamesPage.tsx
+   - PHASE 4: Full Regression Suite (tsc, build, Aviator/Keno/Bingo guards) +
+              Live Staging Deploy Verification
+================================================================================

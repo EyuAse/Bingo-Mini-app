@@ -1,18 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useAdmin } from '../context/AdminContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
-import { TelebirrLogo, CBELogo } from '../components/wallet/PaymentLogos.tsx';
+import { TelebirrLogo, CBELogo, MpesaLogo } from '../components/wallet/PaymentLogos.tsx';
 import { LanguageDropdown } from '../components/common/LanguageDropdown.tsx';
 import { apiClient } from '../services/apiClient.ts';
+import { socketService } from '../services/socketService.ts';
 import {
   CBE_BIRR_RECEIVER,
-  getCurrentTelebirrReceiver,
-  rotateTelebirrReceiver,
-  toggleTelebirrReceiver,
+  TELEBIRR_RECEIVERS,
   PaymentReceiver
 } from '../config/paymentReceivers.ts';
+
+interface LiveDepositAccount extends PaymentReceiver {
+  maxPerDeposit?: number;
+  isPrimary?: boolean;
+}
 
 export const DepositPage: React.FC = () => {
   const { switchPage, showToast } = useApp();
@@ -20,8 +24,62 @@ export const DepositPage: React.FC = () => {
   const { user, updateProfile } = useAuth();
   const { t, lang } = useLanguage();
 
-  const [selectedMethod, setSelectedMethod] = useState<'Telebirr' | 'CBE'>('Telebirr');
-  const [telebirrReceiver, setTelebirrReceiver] = useState<PaymentReceiver>(() => getCurrentTelebirrReceiver());
+  const [selectedMethod, setSelectedMethod] = useState<'Telebirr' | 'CBE' | 'M-Pesa'>('Telebirr');
+  const [liveAccounts, setLiveAccounts] = useState<LiveDepositAccount[]>(() => [
+    ...TELEBIRR_RECEIVERS,
+    CBE_BIRR_RECEIVER
+  ]);
+  const [accountsLoadedFromServer, setAccountsLoadedFromServer] = useState<boolean>(false);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState<boolean>(true);
+  const [receiverIndexByProvider, setReceiverIndexByProvider] = useState<Record<string, number>>({
+    Telebirr: 0,
+    CBE: 0,
+    'M-Pesa': 0
+  });
+
+  const loadDepositAccounts = useCallback(async () => {
+    try {
+      const res = await apiClient.wallet.getDepositAccounts();
+      if (res && res.success && Array.isArray(res.accounts)) {
+        setLiveAccounts(
+          res.accounts.map(a => ({
+            id: a.id,
+            provider: a.provider as any,
+            serviceName: a.serviceName || (a.provider === 'CBE' ? 'CBE Birr' : a.provider),
+            accountNumber: a.accountNumber,
+            formattedNumber: a.formattedNumber || a.accountNumber,
+            accountName: a.accountName,
+            badge: a.badge,
+            isPrimary: a.isPrimary,
+            maxPerDeposit: a.maxPerDeposit
+          }))
+        );
+        setAccountsLoadedFromServer(true);
+      }
+    } catch (err) {
+      console.warn('Deposit accounts API unreachable, keeping offline fallback:', err);
+    } finally {
+      setIsLoadingAccounts(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDepositAccounts();
+    const socket = socketService.connect();
+    const onUpdated = () => loadDepositAccounts();
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadDepositAccounts();
+      }
+    };
+    socket.on('official_accounts_updated', onUpdated);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      socket.off('official_accounts_updated', onUpdated);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [loadDepositAccounts]);
+
   const [amount, setAmount] = useState<number>(100);
   const [playerPhone, setPlayerPhone] = useState<string>(() => {
     const attached = user?.attachedAccounts || [];
@@ -41,19 +99,49 @@ export const DepositPage: React.FC = () => {
                      attached.find(a => a.type === selectedMethod);
     if (matching) {
       setPlayerPhone(matching.accountNumber);
-    } else if (selectedMethod === 'Telebirr' && (user?.nationalPhone || user?.phone)) {
+    } else if ((selectedMethod === 'Telebirr' || selectedMethod === 'M-Pesa') && (user?.nationalPhone || user?.phone)) {
       setPlayerPhone(user.nationalPhone || user.phone);
     }
   }, [selectedMethod, user?.attachedAccounts, user?.nationalPhone, user?.phone]);
 
   const matchingAttachedAccounts = (user?.attachedAccounts || []).filter(a => a.type === selectedMethod);
 
-  // Active Receiver Details (CBE Birr or Alternating Telebirr)
-  const activeReceiver = selectedMethod === 'Telebirr' ? telebirrReceiver : CBE_BIRR_RECEIVER;
-  const activeReceiverNumber = activeReceiver.accountNumber;
-  const receiverName = activeReceiver.accountName;
-  const receiverServiceName = activeReceiver.serviceName;
+  // Providers list: keep Telebirr & CBE cards, plus M-Pesa whenever active M-Pesa rail exists
+  const hasMpesaRail = useMemo(
+    () => liveAccounts.some(a => a.provider === ('M-Pesa' as any)),
+    [liveAccounts]
+  );
+
+  const accountsForSelectedMethod = useMemo(
+    () => liveAccounts.filter(a => (a.provider as string) === selectedMethod),
+    [liveAccounts, selectedMethod]
+  );
+
+  // If user selected M-Pesa and Admin pauses all M-Pesa accounts, switch cleanly if another method has active accounts
+  useEffect(() => {
+    if (accountsLoadedFromServer && selectedMethod === 'M-Pesa' && !hasMpesaRail) {
+      setSelectedMethod('Telebirr');
+    }
+  }, [accountsLoadedFromServer, selectedMethod, hasMpesaRail]);
+
+  const activeIdx = accountsForSelectedMethod.length > 0
+    ? (receiverIndexByProvider[selectedMethod] || 0) % accountsForSelectedMethod.length
+    : 0;
+  const activeReceiver = accountsForSelectedMethod[activeIdx] || null;
+  const activeReceiverNumber = activeReceiver?.accountNumber || '';
+  const receiverName = activeReceiver?.accountName || '';
+  const receiverServiceName = activeReceiver?.serviceName || (selectedMethod === 'CBE' ? 'CBE Birr' : selectedMethod);
   const quickAmounts = [50, 100, 200, 500, 1000, 5000];
+
+  const handleSwapReceiver = () => {
+    if (accountsForSelectedMethod.length <= 1) return;
+    const nextIdx = (activeIdx + 1) % accountsForSelectedMethod.length;
+    setReceiverIndexByProvider(prev => ({ ...prev, [selectedMethod]: nextIdx }));
+    const nextAcc = accountsForSelectedMethod[nextIdx];
+    if (nextAcc) {
+      showToast(lang === 'am' ? `🔄 ወደ ${nextAcc.accountName} ተቀይሯል` : `🔄 Swapped to ${nextAcc.accountName}`);
+    }
+  };
 
   const handleCopy = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
@@ -102,6 +190,15 @@ export const DepositPage: React.FC = () => {
 
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeReceiver) {
+      showToast(
+        lang === 'am'
+          ? '⚠️ ይህ የመክፈያ ዘዴ ለጊዜው ተቋርጧል። እባክዎ ሌላ የመክፈያ ዘዴ ይምረጡ።'
+          : `⚠️ ${selectedMethod} deposits are temporarily paused. Please choose another method.`
+      );
+      return;
+    }
+
     if (amount < 50) {
       showToast(lang === 'am' ? '⚠️ ዝቅተኛ ተቀማጭ 50 ብር ነው።' : '⚠️ Minimum deposit is 50 ETB.');
       return;
@@ -112,19 +209,22 @@ export const DepositPage: React.FC = () => {
       return;
     }
 
+    const prefix = selectedMethod === 'Telebirr' ? 'TX-TB-' : selectedMethod === 'M-Pesa' ? 'TX-MP-' : 'TX-CBE-';
     const assignedRef = transactionRef.trim()
       ? transactionRef.trim().toUpperCase()
-      : `${selectedMethod === 'Telebirr' ? 'TX-TB-' : 'TX-CBE-'}${Math.floor(100000 + Math.random() * 900000)}`;
+      : `${prefix}${Math.floor(100000 + Math.random() * 900000)}`;
 
     setIsSubmitting(true);
     try {
-      // Call live Neon DB API with await and error handling
+      // Call live Neon DB API with active official receiver ID & number attribution
       const res = await apiClient.wallet.deposit({
         amount,
         paymentMethod: selectedMethod,
         playerPhone,
         transactionRef: assignedRef,
-        receiptImage: receiptImage || undefined
+        receiptImage: receiptImage || undefined,
+        targetAccountId: activeReceiver.id,
+        targetAccountNumber: activeReceiver.accountNumber
       });
 
       if (!res.success) {
@@ -138,7 +238,7 @@ export const DepositPage: React.FC = () => {
         playerPhone,
         amount,
         selectedMethod,
-        playerPhone,
+        activeReceiver.accountNumber || playerPhone,
         receiptImage || undefined,
         assignedRef
       );
@@ -146,14 +246,14 @@ export const DepositPage: React.FC = () => {
       setSubmittedRef(assignedRef);
       setIsSubmitted(true);
 
-      // Auto-save phone to attached accounts if not already linked
-      if (playerPhone && playerPhone.trim().length >= 9) {
+      // Auto-save phone to attached payout/deposit accounts if Telebirr or CBE
+      if ((selectedMethod === 'Telebirr' || selectedMethod === 'CBE') && playerPhone && playerPhone.trim().length >= 9) {
         const clean = playerPhone.trim();
         const attached = user?.attachedAccounts || [];
         if (!attached.some(a => a.accountNumber === clean)) {
           const newAcc = {
             id: `acc-${Date.now()}`,
-            type: selectedMethod,
+            type: selectedMethod as 'Telebirr' | 'CBE',
             name: `${user?.fullName || 'Player'} (${selectedMethod})`,
             accountNumber: clean,
             isDefault: attached.length === 0,
@@ -163,9 +263,11 @@ export const DepositPage: React.FC = () => {
         }
       }
 
-      if (selectedMethod === 'Telebirr') {
-        const next = rotateTelebirrReceiver();
-        setTelebirrReceiver(next);
+      if (accountsForSelectedMethod.length > 1) {
+        setReceiverIndexByProvider(prev => ({
+          ...prev,
+          [selectedMethod]: (activeIdx + 1) % accountsForSelectedMethod.length
+        }));
       }
       showToast(lang === 'am' ? `✅ የ${amount} ብር ተቀማጭ ጥያቄ ተልኳል!` : `✅ Deposit request of ${amount} ETB submitted!`);
     } catch (err: any) {
@@ -294,6 +396,25 @@ export const DepositPage: React.FC = () => {
                       {selectedMethod === 'CBE' && <div className="radio-dot"></div>}
                     </div>
                   </button>
+
+                  {hasMpesaRail && (
+                    <button
+                      type="button"
+                      className={`btn-payment-method-card ${selectedMethod === 'M-Pesa' ? 'active' : ''}`}
+                      onClick={() => setSelectedMethod('M-Pesa')}
+                    >
+                      <div className="method-logo-wrap">
+                        <MpesaLogo size={26} />
+                      </div>
+                      <div className="method-text-col">
+                        <strong className="method-name">M-Pesa</strong>
+                        <span className="method-badge-fast">{lang === 'am' ? '⚡ ፈጣን' : '⚡ Instant'}</span>
+                      </div>
+                      <div className="method-radio-circ">
+                        {selectedMethod === 'M-Pesa' && <div className="radio-dot"></div>}
+                      </div>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -341,64 +462,82 @@ export const DepositPage: React.FC = () => {
                   <span className="step-num">3</span> {lang === 'am' ? 'ክፍያውን ወደዚህ ይላኩ' : 'Send Payment To'}
                 </label>
 
-                <div className="deposit-receiver-callout">
-                  <div className="receiver-top-row">
-                    <span className="receiver-provider-tag">
-                      {receiverServiceName} {activeReceiver.badge ? `• ${activeReceiver.badge}` : ''} {lang === 'am' ? 'ይፋዊ አካውንት' : 'Official Account'}
-                    </span>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      {selectedMethod === 'Telebirr' && (
+                {!activeReceiver ? (
+                  <div className="deposit-receiver-callout" style={{ borderColor: 'rgba(245, 158, 11, 0.45)', background: 'rgba(245, 158, 11, 0.08)' }}>
+                    <div className="receiver-top-row">
+                      <span className="receiver-provider-tag" style={{ color: '#fbbf24' }}>
+                        {isLoadingAccounts
+                          ? (lang === 'am' ? '⏳ አካውንቶችን በመጫን ላይ...' : '⏳ Loading official accounts...')
+                          : (lang === 'am' ? `⚠️ ${selectedMethod} ለጊዜው ቆሟል` : `⚠️ ${selectedMethod} Temporarily Paused`)}
+                      </span>
+                    </div>
+                    <p className="receiver-note-sub" style={{ marginTop: '8px' }}>
+                      {isLoadingAccounts
+                        ? (lang === 'am' ? 'እባክዎ ትንሽ ይጠብቁ...' : 'Fetching active deposit accounts...')
+                        : (lang === 'am'
+                            ? `በአሁኑ ጊዜ ንቁ የ${selectedMethod} መቀበያ አካውንት የለም። እባክዎ ሌላ የመክፈያ መንገድ ይምረጡ ወይም ከጥቂት ጊዜ በኋላ ይሞክሩ።`
+                            : `No active ${selectedMethod} deposit account is available right now. Please choose another payment method or try again shortly.`)}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="deposit-receiver-callout">
+                    <div className="receiver-top-row">
+                      <span className="receiver-provider-tag">
+                        {receiverServiceName}{' '}
+                        {activeReceiver.badge ? `• ${activeReceiver.badge}` : ''}{' '}
+                        {accountsForSelectedMethod.length > 1 ? `(${activeIdx + 1}/${accountsForSelectedMethod.length})` : ''}{' '}
+                        {lang === 'am' ? 'ይፋዊ አካውንት' : 'Official Account'}
+                      </span>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        {accountsForSelectedMethod.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn-swap-receiver"
+                            style={{
+                              background: 'rgba(56, 189, 248, 0.15)',
+                              border: '1px solid rgba(56, 189, 248, 0.4)',
+                              color: '#38bdf8',
+                              borderRadius: '6px',
+                              padding: '4px 8px',
+                              fontSize: '0.75rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontWeight: 700
+                            }}
+                            onClick={handleSwapReceiver}
+                            title={`Swap between active ${selectedMethod} accounts`}
+                          >
+                            <i className="fa-solid fa-rotate"></i> {lang === 'am' ? 'ቀይር' : 'Swap'}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="btn-swap-receiver"
-                          style={{
-                            background: 'rgba(56, 189, 248, 0.15)',
-                            border: '1px solid rgba(56, 189, 248, 0.4)',
-                            color: '#38bdf8',
-                            borderRadius: '6px',
-                            padding: '4px 8px',
-                            fontSize: '0.75rem',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontWeight: 700
-                          }}
-                          onClick={() => {
-                            const swapped = toggleTelebirrReceiver();
-                            setTelebirrReceiver(swapped);
-                            showToast(lang === 'am' ? `🔄 ወደ ${swapped.accountName} ተቀይሯል` : `🔄 Swapped to ${swapped.accountName}`);
-                          }}
-                          title="Swap between Telebirr accounts"
+                          className="btn-copy-receiver"
+                          onClick={() => handleCopy(activeReceiverNumber, receiverServiceName)}
                         >
-                          <i className="fa-solid fa-rotate"></i> {lang === 'am' ? 'ቀይር' : 'Swap'}
+                          <i className="fa-regular fa-copy"></i> {t('common.copy')}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-copy-receiver"
-                        onClick={() => handleCopy(activeReceiverNumber, receiverServiceName)}
-                      >
-                        <i className="fa-regular fa-copy"></i> {t('common.copy')}
-                      </button>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="receiver-number-display">
-                    <span className="receiver-num-bold">{activeReceiver.formattedNumber}</span>
-                  </div>
+                    <div className="receiver-number-display">
+                      <span className="receiver-num-bold">{activeReceiver.formattedNumber}</span>
+                    </div>
 
-                  <div className="receiver-name-row">
-                    <span className="receiver-name-lbl">{lang === 'am' ? 'የአካውንት ስም፡' : 'Account Name:'}</span>
-                    <strong className="receiver-name-val">{receiverName}</strong>
-                  </div>
+                    <div className="receiver-name-row">
+                      <span className="receiver-name-lbl">{lang === 'am' ? 'የአካውንት ስም፡' : 'Account Name:'}</span>
+                      <strong className="receiver-name-val">{receiverName}</strong>
+                    </div>
 
-                  <p className="receiver-note-sub">
-                    {lang === 'am'
-                      ? `ትክክለኛውን መጠን ከ${receiverServiceName} መተግበሪያዎ ይላኩ፣ ከዚያም የግብይት ቁጥሩን ከታች ያስገቡ።`
-                      : `Transfer exact amount from your ${receiverServiceName} app, then enter the SMS reference below.`}
-                  </p>
-                </div>
+                    <p className="receiver-note-sub">
+                      {lang === 'am'
+                        ? `ትክክለኛውን መጠን ከ${receiverServiceName} መተግበሪያዎ ይላኩ፣ ከዚያም የግብይት ቁጥሩን ከታች ያስገቡ።`
+                        : `Transfer exact amount from your ${receiverServiceName} app, then enter the SMS reference below.`}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* 4. Verification & Submission */}
@@ -412,6 +551,8 @@ export const DepositPage: React.FC = () => {
                     <label className="field-tiny-label">
                       {selectedMethod === 'Telebirr'
                         ? (lang === 'am' ? 'የእርስዎ የቴሌብር ቁጥር' : 'Your Telebirr Phone Number')
+                        : selectedMethod === 'M-Pesa'
+                        ? (lang === 'am' ? 'የእርስዎ የኤም-ፔሳ ቁጥር' : 'Your M-Pesa Phone Number')
                         : (lang === 'am' ? 'የእርስዎ የሲቢኢ ቁጥር/ስልክ' : 'Your CBE Account / Phone')}
                     </label>
                     {matchingAttachedAccounts.length > 0 && (
@@ -507,7 +648,7 @@ export const DepositPage: React.FC = () => {
               </div>
 
               {/* Submit Button */}
-              <button type="submit" className="btn-submit-payment-gold" disabled={isSubmitting}>
+              <button type="submit" className="btn-submit-payment-gold" disabled={isSubmitting || !activeReceiver}>
                 <i className={`fa-solid ${isSubmitting ? 'fa-spinner fa-spin' : 'fa-bolt'}`}></i>
                 <span>
                   {isSubmitting

@@ -80,7 +80,7 @@ export const BigBingoCard: React.FC = () => {
         className="btn-play-fast-bingo-cta"
         onClick={handlePlayNow}
       >
-        <span>{lang === 'am' ? 'አሁን 75-ኳስ ቢንጎ ይጫወቱ' : 'PLAY 75-BALL BINGO NOW'}</span>
+        <span>{lang === 'am' ? 'አሁን ቢንጎ ይጫወቱ' : 'Play Bingo'}</span>
         <i className="fa-solid fa-arrow-right"></i>
       </button>
 

@@ -25,6 +25,17 @@ async function handleResponse<T>(res: Response): Promise<T> {
     throw new Error('Connecting to server. Please retry in a moment.');
   }
   const data = await res.json();
+  if (
+    res.status === 403 &&
+    data?.error === 'ACCOUNT_SUSPENDED' &&
+    typeof window !== 'undefined'
+  ) {
+    window.dispatchEvent(
+      new CustomEvent('lomi_account_suspended', {
+        detail: { reason: data.reason || 'Account suspended by compliance.' }
+      })
+    );
+  }
   if (!res.ok || data.success === false) {
     throw new Error(data.error || `HTTP ${res.status}: Request failed`);
   }
@@ -49,7 +60,7 @@ async function fetchWithRetry(url: string, options?: RequestInit, retries = 3, d
   return fetch(url, options);
 }
 
-async function getAdminAuthHeader(): Promise<Record<string, string>> {
+export async function getAdminAuthHeader(): Promise<Record<string, string>> {
   if (typeof window === 'undefined') return {};
   let token = localStorage.getItem('lomi_admin_token');
   if (!token) {
@@ -64,7 +75,7 @@ async function getAdminAuthHeader(): Promise<Record<string, string>> {
         token = data.token;
         localStorage.setItem('lomi_admin_token', data.token);
       }
-    } catch {}
+    } catch { }
   }
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
@@ -188,6 +199,20 @@ export const apiClient = {
       }>(res);
     },
 
+    async checkStatus(userId?: string) {
+      const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+      const res = await fetch(`${API_BASE}/auth/status${qs}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        userId: string;
+        status: string;
+        isSuspended: boolean;
+        suspendReason: string | null;
+      }>(res);
+    },
+
     async updateProfile(payload: {
       phone?: string;
       fullName?: string;
@@ -226,12 +251,35 @@ export const apiClient = {
       }>(res);
     },
 
+    async getDepositAccounts() {
+      const res = await fetch(`${API_BASE}/wallet/deposit-accounts`, {
+        cache: 'no-store'
+      });
+      return handleResponse<{
+        success: boolean;
+        accounts: Array<{
+          id: string;
+          provider: 'Telebirr' | 'CBE' | 'M-Pesa';
+          serviceName: string;
+          accountTitle: string;
+          accountNumber: string;
+          formattedNumber: string;
+          accountName: string;
+          badge?: string;
+          isPrimary: boolean;
+          maxPerDeposit: number;
+        }>;
+      }>(res);
+    },
+
     async deposit(payload: {
       amount: number;
-      paymentMethod: 'Telebirr' | 'CBE';
+      paymentMethod: 'Telebirr' | 'CBE' | 'M-Pesa';
       playerPhone: string;
       transactionRef?: string;
       receiptImage?: string;
+      targetAccountId?: string;
+      targetAccountNumber?: string;
     }) {
       const res = await fetch(`${API_BASE}/wallet/deposit`, {
         method: 'POST',
@@ -560,6 +608,687 @@ export const apiClient = {
         body: JSON.stringify(cfg)
       });
       return handleResponse<{ success: boolean; botConfig: any; telemetry: any }>(res);
+    },
+
+    async getKenoOverview(period: string = 'today') {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/keno/overview?period=${encodeURIComponent(period)}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; snapshot: any; kpis: any; recentRounds: any[]; featureFlag?: any }>(res);
+    },
+
+    async getKenoRounds(params: { page?: number; limit?: number; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/keno/rounds?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; rounds: any[]; totalCount: number; page: number; totalPages: number }>(res);
+    },
+
+    async getKenoTickets(params: { page?: number; limit?: number; status?: string; funding?: string; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.status) qs.set('status', params.status);
+      if (params.funding) qs.set('funding', params.funding);
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/keno/tickets?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; tickets: any[]; totalCount: number; page: number; totalPages: number }>(res);
+    },
+
+    async toggleKenoPause(paused?: boolean) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/keno/toggle-pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify({ paused })
+      });
+      return handleResponse<{ success: boolean; snapshot: any }>(res);
+    },
+
+    async updateKenoFeatureFlag(payload: {
+      status: 'disabled' | 'canary' | 'enabled' | 'maintenance';
+      rolloutPercent: number;
+      allowedUserIds: string[];
+      minBet?: number;
+      maxBet?: number;
+      maxPayoutPerTicket?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/keno/feature-flag`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; featureFlag: any; snapshot: any }>(res);
+    },
+
+    // --- Aviator Crash Admin Backoffice ---
+    async getAviatorOverview(period: string = 'today') {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/aviator/overview?period=${encodeURIComponent(period)}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; snapshot: any; kpis: any; recentRounds: any[]; featureFlag?: any }>(res);
+    },
+
+    async getAviatorRounds(params: { page?: number; limit?: number; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/aviator/rounds?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; rounds: any[]; pagination: any }>(res);
+    },
+
+    async getAviatorBets(params: { page?: number; limit?: number; status?: string; funding?: string; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.status) qs.set('status', params.status);
+      if (params.funding) qs.set('funding', params.funding);
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/aviator/bets?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; bets: any[]; pagination: any }>(res);
+    },
+
+    async toggleAviatorPause(paused?: boolean) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/aviator/toggle-pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify({ paused })
+      });
+      return handleResponse<{ success: boolean; isPaused: boolean }>(res);
+    },
+
+    async updateAviatorFeatureFlag(payload: {
+      status: 'disabled' | 'canary' | 'enabled' | 'maintenance';
+      rolloutPercent: number;
+      allowedUserIds: string[];
+      minBet?: number;
+      maxBet?: number;
+      maxPayoutPerTicket?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/aviator/feature-flag`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; featureFlag: any }>(res);
+    },
+
+    // --- Official Deposit Accounts (Rails) ---
+    async getOfficialAccounts() {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; stats: any; accounts: any[] }>(res);
+    },
+
+    async createOfficialAccount(payload: {
+      provider: string;
+      accountNumber: string;
+      accountName: string;
+      accountTitle?: string;
+      ownerLabel?: string;
+      badge?: string;
+      dailyLimit?: number;
+      maxPerDeposit?: number;
+      autoPauseAtDailyLimit?: boolean;
+      displayOrder?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async updateOfficialAccount(
+      id: string,
+      payload: {
+        provider?: string;
+        accountNumber?: string;
+        accountName?: string;
+        accountTitle?: string;
+        ownerLabel?: string;
+        badge?: string;
+        dailyLimit?: number;
+        maxPerDeposit?: number;
+        autoPauseAtDailyLimit?: boolean;
+        displayOrder?: number;
+        changeReason?: string;
+      }
+    ) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async toggleOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/toggle`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async toggleOfficialAccountAutoPause(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/auto-pause`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async verifyOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/verify`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async setPrimaryOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/primary`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async deactivateOfficialAccount(id: string, reason: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/deactivate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify({ reason })
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async reactivateOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/reactivate`, {
+        method: 'POST',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async deleteOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}`, {
+        method: 'DELETE',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; message?: string }>(res);
+    },
+
+    // --- P2P Cashier & Cashflow Surveillance ---
+    async getCashierLedger(params?: {
+      timeframe?: string;
+      rail?: string;
+      status?: string;
+      type?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params?.timeframe) qs.set('timeframe', params.timeframe);
+      if (params?.rail) qs.set('rail', params.rail);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.type) qs.set('type', params.type);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const res = await fetch(`${API_BASE}/admin/cashier-ledger?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      const data = await handleResponse<{
+        success: boolean;
+        stats: any;
+        tabCounts: { all: number; pending: number; approved: number; rejected: number };
+        pagination: { totalCount: number; page: number; limit: number; totalPages: number };
+        transactions: any[];
+      }>(res);
+      if (data && Array.isArray(data.transactions)) {
+        data.transactions = data.transactions.map((tx: any) => ({
+          ...tx,
+          receiptImage: tx.receiptImage && tx.receiptImage.startsWith('/')
+            ? `${getBackendOrigin()}${tx.receiptImage}`
+            : tx.receiptImage
+        }));
+      }
+      return data;
+    },
+
+    async getCashflowKPIs(params: { period?: string; from?: string; to?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      const res = await fetch(`${API_BASE}/admin/cashflow/kpis?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; period: any; kpis: any }>(res);
+    },
+
+    async getCashflowTrend(params: { period?: string; from?: string; to?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      const res = await fetch(`${API_BASE}/admin/cashflow/trend?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; buckets: any[] }>(res);
+    },
+
+    async getCashflowStream(params: {
+      period?: string;
+      from?: string;
+      to?: string;
+      flow?: string;
+      category?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      if (params.flow) qs.set('flow', params.flow);
+      if (params.category) qs.set('category', params.category);
+      if (params.search) qs.set('search', params.search);
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      const res = await fetch(`${API_BASE}/admin/cashflow/stream?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; transactions: any[]; pagination: any }>(res);
+    },
+
+    async getCashflowGamingBreakdown(params: { period?: string; from?: string; to?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      const res = await fetch(`${API_BASE}/admin/cashflow/gaming-breakdown?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; rooms: any[] }>(res);
+    },
+
+    async getCashflowTreasuryBalance() {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/cashflow/treasury-balance`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; balanceSheet: any }>(res);
+    },
+
+    // --- Bonus & Reward Management ---
+    rewards: {
+      async getKpis() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/kpis`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; kpis: any }>(res);
+      },
+
+      async getSettings() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/settings`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; settings: any; auditLogs: any[] }>(res);
+      },
+
+      async saveSettings(payload: {
+        regBonusEnabled: boolean;
+        regBonusAmount: number;
+        regBonusExpiresDays: number;
+        refBonusEnabled: boolean;
+        refBonusPercent: number;
+        refMinDeposit: number;
+        refMaxCap: number;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async getBonusWallets(params?: { page?: number; limit?: number; search?: string }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const qs = new URLSearchParams();
+        if (params?.page) qs.set('page', String(params.page));
+        if (params?.limit) qs.set('limit', String(params.limit));
+        if (params?.search) qs.set('search', params.search);
+        const res = await fetch(`${API_BASE}/admin/rewards/bonus-wallets?${qs.toString()}`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; players: any[]; pagination: any }>(res);
+      },
+
+      async getHistory() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/history`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; history: any[] }>(res);
+      },
+
+      async adjustBonus(payload: {
+        type: 'add' | 'deduct';
+        userId: string;
+        amount: number;
+        reason: string;
+        note: string;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/adjust-bonus`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; bonus?: number; error?: string }>(res);
+      },
+
+      async getDrop() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; campaign: any; realPlayersCount: number; recentClaims: any[] }>(res);
+      },
+
+      async saveDropConfig(payload: {
+        title: string;
+        amount: number;
+        isActive: boolean;
+        claimIntervalHours: number;
+        windowStart: string | null;
+        windowEnd: string | null;
+        minGamesRequired?: number;
+        bannerImageUrl?: string;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async getDropSegmentCount(segment: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/segment-count?segment=${encodeURIComponent(segment)}`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; segment: string; count: number }>(res);
+      },
+
+      async announceDrop(payload: {
+        target: 'channel' | 'bot' | 'both';
+        title: string;
+        messageText: string;
+        photoUrl?: string;
+        buttonText?: string;
+        pinMessage?: boolean;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/announce`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async distributeDrop(payload: { amount: number; segment: string; title: string; notifyInBot?: boolean }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/distribute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; recipientCount?: number; totalDistributed?: number; botNotifyCount?: number; error?: string }>(res);
+      },
+
+      async grantPercent(payload: {
+        preview: boolean;
+        ratePercent: number;
+        basis: 'last_deposit' | 'custom_base' | 'cash_balance';
+        customBaseAmount: number;
+        maxCapEtb: number;
+        targetMode: 'single' | 'depositors' | 'active_7d' | 'all';
+        userId?: string;
+        note: string;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/grant-percent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{
+          success: boolean;
+          message?: string;
+          preview?: { recipientCount: number; totalBonusEtb: number; sample: any[] };
+          recipientCount?: number;
+          totalGranted?: number;
+          error?: string;
+        }>(res);
+      },
+
+      async getAllGamesRounds(params?: {
+        game?: 'bingo' | 'keno' | 'aviator';
+        room?: string;
+        timeframe?: string;
+        from?: string;
+        to?: string;
+        status?: string;
+        search?: string;
+        page?: number;
+        limit?: number;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const qs = new URLSearchParams();
+        if (params?.game) qs.set('game', params.game);
+        if (params?.room) qs.set('room', params.room);
+        if (params?.timeframe) qs.set('timeframe', params.timeframe);
+        if (params?.from) qs.set('from', params.from);
+        if (params?.to) qs.set('to', params.to);
+        if (params?.status) qs.set('status', params.status);
+        if (params?.search) qs.set('search', params.search);
+        if (params?.page) qs.set('page', String(params.page));
+        if (params?.limit) qs.set('limit', String(params.limit));
+        const res = await fetch(`${API_BASE}/admin/rewards/all-games-rounds?${qs.toString()}`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; game: 'bingo' | 'keno' | 'aviator'; kpis: any; rounds: any[]; pagination: any }>(res);
+      }
+    }
+  },
+
+  bonusDrop: {
+    async getStatus() {
+      const res = await fetch(`${API_BASE}/wallet/bonus-drop/status`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        active: boolean;
+        state?: 'upcoming' | 'claimable' | 'cooldown' | 'wager_locked';
+        canClaim: boolean;
+        serverNow?: string;
+        nextClaimAt?: string | null;
+        recentGamesPlayed?: number;
+        campaign?: {
+          id: number;
+          title: string;
+          amount: number;
+          claimIntervalHours: number;
+          eligibleGames: string;
+          windowStart?: string | null;
+          windowEnd?: string | null;
+          totalClaims?: number;
+          minGamesRequired?: number;
+          bannerImageUrl?: string | null;
+        };
+      }>(res);
+    },
+
+    async claim() {
+      const res = await fetch(`${API_BASE}/wallet/bonus-drop/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeader() }
+      });
+      return handleResponse<{ success: boolean; message?: string; amount?: number; bonus?: number; error?: string }>(res);
+    }
+  },
+
+  keno: {
+    async getFeatureFlag() {
+      const res = await fetch(`${API_BASE}/keno/feature-flag`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        visible: boolean;
+        playable: boolean;
+        status: string;
+        minBet?: number;
+        maxBet?: number;
+        maxPayoutPerTicket?: number;
+      }>(res);
+    },
+
+    async getHistory(userId: string) {
+      const res = await fetch(`${API_BASE}/keno/history?userId=${encodeURIComponent(userId)}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{ success: boolean; history: any[] }>(res);
+    },
+
+    async getResults() {
+      const res = await fetch(`${API_BASE}/keno/results`);
+      return handleResponse<{ success: boolean; results: any[] }>(res);
+    },
+
+    async getLeaderboard() {
+      const res = await fetch(`${API_BASE}/keno/leaderboard`);
+      return handleResponse<{ success: boolean; leaders: any[] }>(res);
+    },
+
+    async getStats() {
+      const res = await fetch(`${API_BASE}/keno/stats`);
+      return handleResponse<{ success: boolean; stats: any }>(res);
+    },
+
+    async getState(userId?: string, active?: boolean) {
+      const qs = new URLSearchParams();
+      if (userId) qs.set('userId', userId);
+      if (active) qs.set('active', '1');
+      const queryStr = qs.toString();
+      const res = await fetch(`${API_BASE}/keno/state${queryStr ? `?${queryStr}` : ''}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<any>(res);
+    }
+  },
+
+  aviator: {
+    async getFeatureFlag() {
+      const res = await fetch(`${API_BASE}/aviator/feature-flag`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        visible: boolean;
+        playable: boolean;
+        status: string;
+        minBet?: number;
+        maxBet?: number;
+        maxPayoutPerTicket?: number;
+      }>(res);
+    },
+
+    async getState() {
+      const res = await fetch(`${API_BASE}/aviator/state`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{ success: boolean; state: any }>(res);
+    },
+
+    async getHistory() {
+      const res = await fetch(`${API_BASE}/aviator/history`);
+      return handleResponse<{ success: boolean; history: any[] }>(res);
+    },
+
+    async getPreviousBets() {
+      const res = await fetch(`${API_BASE}/aviator/previous-bets`);
+      return handleResponse<{
+        success: boolean;
+        roundNumber: number | null;
+        crashPoint: number | null;
+        totalBetsCount: number;
+        totalWin: number;
+        bets: any[];
+      }>(res);
+    },
+
+    async getMyBets(limit: number = 10, offset: number = 0) {
+      const res = await fetch(`${API_BASE}/aviator/my-bets?limit=${limit}&offset=${offset}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{ success: boolean; bets: any[]; hasMore?: boolean }>(res);
+    },
+
+    async getTopBets(metric: 'x' | 'win' | 'rounds' = 'x', period: 'day' | 'month' | 'year' = 'day') {
+      const res = await fetch(`${API_BASE}/aviator/top-bets?metric=${encodeURIComponent(metric)}&period=${encodeURIComponent(period)}`);
+      return handleResponse<{ success: boolean; rows: any[] }>(res);
     }
   }
 };

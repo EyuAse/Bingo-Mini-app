@@ -1,0 +1,21 @@
+================================================================================
+LOMI BINGO — 5-SCREENSHOT FIX PLAN (SQL, COUNTDOWN, TG BUTTON, PREVIEWS)
+Target: staging branch ONLY
+================================================================================
+
+1. Fix "column u.updated_at does not exist" in admin_rewards.ts buildSegmentCondition:
+   - Use wallet_transactions activity checks instead of u.updated_at.
+
+2. Fix GamesPage.tsx "DROPS IN 00:00:00" auto-flip:
+   - Sync countdown with serverNow offset + bounded 1.5s retry if server hasn't
+     crossed windowStart yet.
+
+3. Fix Telegram "Open Live Countdown & Claim" button:
+   - Direct Bot DMs use native web_app: { url: cfg.webAppUrl }.
+   - Channel/Group posts use https://t.me/<bot>?start=play (works on all bots).
+
+4. Fix TelegramBotDesk.tsx template image preview:
+   - Use verified local /assets/images/* banners + real <img> preview + presets.
+
+5. Add interactive image banner picker & preview inside BonusDropDesk.tsx
+   "Post Bonus Drop Ad to Group & Bot" card.

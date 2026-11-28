@@ -5,6 +5,7 @@ import { AppProvider } from './context/AppContext.tsx';
 import { LanguageProvider } from './context/LanguageContext.tsx';
 import { WalletProvider } from './context/WalletContext.tsx';
 import { BingoProvider } from './context/BingoContext.tsx';
+import { KenoProvider } from './context/KenoContext.tsx';
 import { AdminProvider } from './context/AdminContext.tsx';
 import { AuthProvider } from './context/AuthContext.tsx';
 import { ErrorBoundary } from './components/common/ErrorBoundary.tsx';
@@ -21,7 +22,6 @@ import './styles/wallet.css';
 import './styles/navigation.css';
 import './styles/bingo.css';
 import './styles/landing.css';
-import './styles/admin.css';
 import './styles/auth.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -33,7 +33,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <AppProvider>
               <WalletProvider>
                 <BingoProvider>
-                  <App />
+                  <KenoProvider>
+                    <App />
+                  </KenoProvider>
                 </BingoProvider>
               </WalletProvider>
             </AppProvider>

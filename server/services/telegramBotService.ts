@@ -6,6 +6,10 @@ export interface BotConfig {
   channelId?: string;
   autoPostMegaWins?: boolean;
   megaWinThreshold?: number;
+  autoPostKenoWins?: boolean;
+  kenoWinThreshold?: number;
+  autoPostAviatorWins?: boolean;
+  aviatorWinThreshold?: number;
 }
 
 export interface BroadcastOptions {
@@ -128,6 +132,10 @@ export class TelegramBotService {
     let channelId = process.env.TELEGRAM_CHANNEL_ID || '';
     let autoPostMegaWins = true;
     let megaWinThreshold = 300;
+    let autoPostKenoWins = false;
+    let kenoWinThreshold = 500;
+    let autoPostAviatorWins = false;
+    let aviatorWinThreshold = 500;
 
     try {
       const settings = await this.getSettings();
@@ -137,6 +145,10 @@ export class TelegramBotService {
         if (k === 'telegram_channel_id' && v) channelId = v;
         if (k === 'telegram_auto_post_wins') autoPostMegaWins = v === 'true';
         if (k === 'telegram_mega_win_threshold') megaWinThreshold = parseFloat(v) || 300;
+        if (k === 'telegram_auto_post_keno_wins') autoPostKenoWins = v === 'true';
+        if (k === 'telegram_keno_win_threshold') kenoWinThreshold = parseFloat(v) || 500;
+        if (k === 'telegram_auto_post_aviator_wins') autoPostAviatorWins = v === 'true';
+        if (k === 'telegram_aviator_win_threshold') aviatorWinThreshold = parseFloat(v) || 500;
       }
     } catch (e) {
       // Table might still be initializing, use env vars
@@ -155,7 +167,11 @@ export class TelegramBotService {
       webAppUrl: webAppUrl.trim(),
       channelId: normalizedChannel,
       autoPostMegaWins,
-      megaWinThreshold
+      megaWinThreshold,
+      autoPostKenoWins,
+      kenoWinThreshold,
+      autoPostAviatorWins,
+      aviatorWinThreshold
     };
     this.lastConfigFetch = now;
     return this.cachedConfig;
@@ -302,6 +318,17 @@ export class TelegramBotService {
     const res = await this.callApi('getMyDescription', {});
     if (res.ok) {
       return { ok: true, description: res.result?.description || '' };
+    }
+    return { ok: false, error: res.description };
+  }
+
+  /**
+   * Get current Bot Short Description from Telegram
+   */
+  public async getMyShortDescription(): Promise<{ ok: boolean; shortDescription?: string; error?: string }> {
+    const res = await this.callApi('getMyShortDescription', {});
+    if (res.ok) {
+      return { ok: true, shortDescription: res.result?.short_description || '' };
     }
     return { ok: false, error: res.description };
   }
@@ -614,14 +641,23 @@ export class TelegramBotService {
           // so Telegram natively opens the in-app Mini App modal instead of prompting an external browser link.
           let channelBtnUrl = (opts.buttonUrl || '').trim();
           if (!channelBtnUrl || channelBtnUrl.includes('onrender.com') || channelBtnUrl.includes('workers.dev') || channelBtnUrl.includes('pages.dev') || channelBtnUrl === cfg.webAppUrl) {
-            channelBtnUrl = `https://t.me/${botUser}/play`;
+            channelBtnUrl = `https://t.me/${botUser}?start=play`;
           }
           inlineKeyboard.push([
             { text: opts.buttonText, url: channelBtnUrl }
           ]);
         } else {
           // In direct 1-on-1 chats between user and bot, web_app is fully supported
-          const isPlayAction = opts.buttonText.toLowerCase().includes('play') || opts.buttonText.toLowerCase().includes('bingo') || opts.buttonText.toLowerCase().includes('game') || opts.buttonText.toLowerCase().includes('bonus');
+          const btnLower = opts.buttonText.toLowerCase();
+          const isPlayAction =
+            btnLower.includes('play') ||
+            btnLower.includes('bingo') ||
+            btnLower.includes('keno') ||
+            btnLower.includes('game') ||
+            btnLower.includes('bonus') ||
+            btnLower.includes('claim') ||
+            btnLower.includes('open') ||
+            btnLower.includes('drop');
           if (isPlayAction) {
             // Telegram Bot API Rule: web_app.url MUST be an HTTPS web page (e.g. cfg.webAppUrl), NEVER a t.me link!
             let startParam: string | undefined;
@@ -958,7 +994,7 @@ export class TelegramBotService {
         if (opts.buttonText) {
           let channelBtnUrl = (opts.buttonUrl || '').trim();
           if (!channelBtnUrl || channelBtnUrl.includes('onrender.com') || channelBtnUrl.includes('workers.dev') || channelBtnUrl.includes('pages.dev') || channelBtnUrl === cfg.webAppUrl) {
-            channelBtnUrl = `https://t.me/${botUser}/play`;
+            channelBtnUrl = `https://t.me/${botUser}?start=play`;
           }
           channelKeyboard.push([{ text: opts.buttonText, url: channelBtnUrl }]);
         }
@@ -1047,6 +1083,221 @@ export class TelegramBotService {
     } catch (e) {
       console.warn('Failed to announce winner on Telegram channel:', e);
     }
+  }
+
+  /**
+   * Automated Luxury Fast Keno Big-Win Channel Announcement (Non-blocking)
+   */
+  public async announceKenoWinner(params: {
+    userId: string;
+    amount: number;
+    roundNumber: number;
+    spotCount: number;
+    hitCount: number;
+    multiplier: number;
+  }) {
+    const cfg = await this.getConfig();
+    if (!cfg.autoPostKenoWins || !cfg.channelId || !cfg.token) {
+      return;
+    }
+    if (params.amount < (cfg.kenoWinThreshold || 500)) {
+      return;
+    }
+
+    let winnerLabel = 'VIP Keno Player';
+    try {
+      const uRes = await query(`SELECT full_name, telegram_username FROM users WHERE id = $1 LIMIT 1`, [params.userId]);
+      if (uRes.rows.length > 0) {
+        const u = uRes.rows[0];
+        winnerLabel = u.telegram_username ? `@${u.telegram_username}` : (u.full_name || 'VIP Keno Player');
+      }
+    } catch {}
+
+    const text =
+      `🎱 <b>FAST KENO VIP JACKPOT HIT!</b> ✨🔥\n\n` +
+      `👑 <b>Winner:</b> ${winnerLabel}\n` +
+      `💰 <b>Payout:</b> <b>+${params.amount.toFixed(2)} ETB</b> (${params.multiplier}x)\n` +
+      `🎯 <b>Precision:</b> ${params.hitCount}/${params.spotCount} Spots Matched\n` +
+      `🎲 <b>Round:</b> #${params.roundNumber}\n\n` +
+      `⚡ <i>New 80-ball draw every 60 seconds! Tap below to pick your lucky numbers now!</i>`;
+
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const kenoUrl = `https://t.me/${botUser}/play?startapp=keno`;
+
+    try {
+      await this.sendMessage(cfg.channelId, text, {
+        inlineKeyboard: [[{ text: '🎱 Play Fast Keno Now!', url: kenoUrl }]],
+        disablePreview: true
+      });
+      console.log(`🎱 [Telegram Keno Winner Posted] ${winnerLabel} won ${params.amount} ETB (Round #${params.roundNumber})`);
+    } catch (e) {
+      console.warn('Failed to announce Keno winner on Telegram channel:', e);
+    }
+  }
+
+  /**
+   * 1-Click Live Fast Keno Spotlight Poster for Admin Studio
+   */
+  public async postKenoSpotlight(params: {
+    targetType?: 'channel' | 'all_users' | 'test';
+    targetId?: string;
+    pinMessage?: boolean;
+  }) {
+    const cfg = await this.getConfig();
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const kenoUrl = `https://t.me/${botUser}/play?startapp=keno`;
+
+    let latestRound = 0;
+    let hotNumbersText = '7 · 14 · 23 · 42 · 68 · 77';
+    let topPayout = 0;
+
+    try {
+      const roundRes = await query(
+        `SELECT round_number, drawn_numbers, total_payout FROM keno_rounds WHERE status = 'settled' ORDER BY settled_at DESC LIMIT 1`
+      );
+      if (roundRes.rows.length > 0) {
+        latestRound = parseInt(roundRes.rows[0].round_number || '0', 10);
+        const drawn: number[] = Array.isArray(roundRes.rows[0].drawn_numbers) ? roundRes.rows[0].drawn_numbers : [];
+        if (drawn.length > 0) {
+          hotNumbersText = drawn.slice(0, 8).join(' · ');
+        }
+        topPayout = parseFloat(roundRes.rows[0].total_payout || '0');
+      }
+    } catch {}
+
+    const roundLine = latestRound > 0 ? `🎲 <b>Last Settled Draw:</b> Round #${latestRound}\n` : '';
+    const payoutLine = topPayout > 0 ? `💸 <b>Last Round Payouts:</b> ${topPayout.toFixed(2)} ETB\n` : '';
+
+    const messageText =
+      `🎱 <b>LOMI FAST KENO — VIP 80-BALL ARENA</b> ✨💎\n\n` +
+      `Pick <b>1 to 10 Lucky Numbers</b> and win up to <b>10,000x</b> your stake every 60 seconds!\n\n` +
+      roundLine +
+      `🔥 <b>Hot Numbers:</b> <code>${hotNumbersText}</code>\n` +
+      payoutLine +
+      `⚡ <b>Instant Telebirr, CBE &amp; M-Pesa Cashouts</b>\n\n` +
+      `👑 Tap below to enter the Fast Keno Arena right now! 👇`;
+
+    return this.broadcast({
+      title: `🎱 Fast Keno VIP Spotlight${latestRound > 0 ? ` #${latestRound}` : ''}`,
+      messageText,
+      buttonText: '🎱 Play Fast Keno VIP Now',
+      buttonUrl: kenoUrl,
+      targetType: params.targetType || 'channel',
+      targetId: params.targetId || cfg.channelId,
+      pinMessage: Boolean(params.pinMessage)
+    });
+  }
+
+  /**
+   * Announce high-value Aviator Crash Cashouts to the official Telegram channel
+   */
+  public async announceAviatorWinner(params: {
+    userId: string;
+    amount: number;
+    betAmount: number;
+    roundNumber: number;
+    multiplier: number;
+  }) {
+    const cfg = await this.getConfig();
+    if (!cfg.autoPostAviatorWins || !cfg.channelId || !cfg.token) {
+      return;
+    }
+    if (params.amount < (cfg.aviatorWinThreshold || 500)) {
+      return;
+    }
+
+    let winnerLabel = 'VIP Aviator Pilot';
+    try {
+      const uRes = await query(`SELECT full_name, telegram_username FROM users WHERE id = $1 LIMIT 1`, [params.userId]);
+      if (uRes.rows.length > 0) {
+        const u = uRes.rows[0];
+        winnerLabel = u.telegram_username ? `@${u.telegram_username}` : (u.full_name || 'VIP Aviator Pilot');
+      }
+    } catch {}
+
+    const text =
+      `✈️ <b>LOMI AVIATOR BIG CASHOUT!</b> 🚀🔥\n\n` +
+      `👑 <b>Pilot:</b> ${winnerLabel}\n` +
+      `💰 <b>Cashout:</b> <b>+${params.amount.toFixed(2)} ETB</b> (${params.multiplier.toFixed(2)}x)\n` +
+      `🎯 <b>Stake:</b> ${params.betAmount.toFixed(2)} ETB\n` +
+      `🎲 <b>Flight Round:</b> #${params.roundNumber}\n\n` +
+      `⚡ <i>New takeoff every 5 seconds! Tap below to fly &amp; cash out live!</i>`;
+
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const aviatorUrl = `https://t.me/${botUser}/play?startapp=aviator`;
+
+    try {
+      await this.sendMessage(cfg.channelId, text, {
+        inlineKeyboard: [[{ text: '✈️ Fly Aviator Now!', url: aviatorUrl }]],
+        disablePreview: true
+      });
+      console.log(`✈️ [Telegram Aviator Winner Posted] ${winnerLabel} won ${params.amount} ETB at ${params.multiplier}x (Round #${params.roundNumber})`);
+    } catch (e) {
+      console.warn('Failed to announce Aviator winner on Telegram channel:', e);
+    }
+  }
+
+  /**
+   * 1-Click Live Aviator Spotlight Poster for Admin Studio
+   */
+  public async postAviatorSpotlight(params: {
+    targetType?: 'channel' | 'all_users' | 'test';
+    targetId?: string;
+    pinMessage?: boolean;
+  }) {
+    const cfg = await this.getConfig();
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const aviatorUrl = `https://t.me/${botUser}/play?startapp=aviator`;
+
+    let latestRound = 0;
+    let latestCrash = 0;
+    let peakCrash = 0;
+
+    try {
+      const [latestRes, peakRes] = await Promise.all([
+        query(
+          `SELECT round_number, crash_point FROM aviator_rounds WHERE status = 'crashed' ORDER BY crashed_at DESC LIMIT 1`
+        ),
+        query(
+          `SELECT COALESCE(MAX(crash_point), 0) as max_crash FROM aviator_rounds WHERE status = 'crashed' AND crashed_at >= NOW() - INTERVAL '24 hours'`
+        )
+      ]);
+      if (latestRes.rows.length > 0) {
+        latestRound = parseInt(latestRes.rows[0].round_number || '0', 10);
+        latestCrash = parseFloat(latestRes.rows[0].crash_point || '0');
+      }
+      peakCrash = parseFloat(peakRes.rows[0]?.max_crash || '0');
+    } catch {}
+
+    const roundLine = latestRound > 0 ? `🎲 <b>Latest Flight:</b> Round #${latestRound} (${latestCrash.toFixed(2)}x)\n` : '';
+    const peakLine = peakCrash >= 2 ? `🚀 <b>24h Peak Flight:</b> <b>${peakCrash.toFixed(2)}x</b> Multiplier!\n` : '';
+    const photoUrl = cfg.webAppUrl && cfg.webAppUrl.startsWith('https://')
+      ? `${cfg.webAppUrl.replace(/\/$/, '')}/assets/images/aviator.png`
+      : undefined;
+
+    const messageText =
+      `✈️ <b>LOMI AVIATOR — LIVE CRASH ARENA</b> 🚀🔥\n\n` +
+      `Place dual bets from <b>1 ETB</b>, watch the multiplier climb in real time, and <b>Cash Out before the plane flies away!</b>\n\n` +
+      roundLine +
+      peakLine +
+      `🔐 <b>100% Provably Fair</b> · Auto-Bet &amp; Auto-Cashout Ready\n` +
+      `⚡ <b>Instant Telebirr, CBE &amp; M-Pesa Cashouts</b>\n\n` +
+      `👑 Tap below to board the next flight now! 👇`;
+
+    return this.broadcast({
+      title: `✈️ Aviator Live Spotlight${latestRound > 0 ? ` #${latestRound}` : ''}`,
+      messageText,
+      photoUrl,
+      buttonText: '✈️ Fly Aviator VIP Now',
+      buttonUrl: aviatorUrl,
+      targetType: params.targetType || 'channel',
+      targetId: params.targetId || cfg.channelId,
+      pinMessage: Boolean(params.pinMessage)
+    });
   }
 
   /**

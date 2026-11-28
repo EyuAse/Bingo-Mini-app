@@ -1,429 +1,635 @@
-import React, { useState, useEffect } from 'react';
-import { apiClient } from '../../services/apiClient.ts';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
+import { getApiBase, LIVE_BACKEND_ORIGIN } from '../../config/env.ts';
+import { apiClient, getAdminAuthHeader } from '../../services/apiClient.ts';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
-interface BotUser {
+const fmt = (n: number | string) => Number(n || 0).toLocaleString('en-US');
+
+const ini = (name: string) => {
+  if (!name) return 'BT';
+  const clean = name.replace(/[^\w\s]/gi, '').trim();
+  if (!clean) return name.slice(0, 2).toUpperCase();
+  return clean
+    .split(' ')
+    .filter(Boolean)
+    .map(w => w[0] || '')
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+};
+
+export interface BotPlayerAccount {
   id: string;
+  botCode: string;
   name: string;
   phone: string;
-  balance: number;
-  bonus: number;
+  gender: 'female' | 'male';
   status: string;
+  isSeated: boolean;
+  activeCartelaId?: number | null;
+  activeRoundNumber?: number | null;
   totalWins: number;
   totalWonAmount: number;
-  createdAt: string;
+  source: string;
+  joinedAt: string;
+  lastActive: string;
+}
+
+interface BotStats {
+  totalBots: number;
+  activeInRoom: number;
+  scheduleRange: string;
+  scheduleWindowLabel: string;
+  scheduleWindowAmharic: string;
+  isSleepMode: boolean;
+  targetBots: number;
+  femaleCount: number;
+  maleCount: number;
+  totalBotWins: number;
+  totalBotWonAmount: number;
 }
 
 export const BotAccountsDesk: React.FC = () => {
   const { showToast } = useApp();
-  const [bots, setBots] = useState<BotUser[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<'all' | 'low-balance' | 'winners'>('all');
-  const [replenishing, setReplenishing] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 25;
 
-  const fetchBots = async () => {
+  const [stats, setStats] = useState<BotStats>({
+    totalBots: 200,
+    activeInRoom: 0,
+    scheduleRange: '0 - 50 Bots',
+    scheduleWindowLabel: 'Living Clock Syncing',
+    scheduleWindowAmharic: 'የሰዓት ሰንጠረዥ በመጫን ላይ...',
+    isSleepMode: false,
+    targetBots: 0,
+    femaleCount: 62,
+    maleCount: 138,
+    totalBotWins: 0,
+    totalBotWonAmount: 0
+  });
+
+  const [bots, setBots] = useState<BotPlayerAccount[]>([]);
+  const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [replenishing, setReplenishing] = useState<boolean>(false);
+
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filterMode, setFilterMode] = useState<'all' | 'active' | 'top-winners' | 'female' | 'male'>('all');
+  const [page, setPage] = useState<number>(1);
+  const limit = 25;
+
+  const apiFetch = useCallback(async (endpoint: string, options: RequestInit = {}): Promise<Response> => {
+    const adminAuth = await getAdminAuthHeader();
+    const headers = {
+      ...adminAuth,
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    };
+    const opts: RequestInit = { ...options, headers };
+
     try {
-      setLoading(true);
-      const res = await apiClient.admin.getBotUsers();
-      if (res.success && Array.isArray(res.bots)) {
-        setBots(res.bots);
+      const res = await fetch(`${getApiBase()}${endpoint}`, opts);
+      if (res.ok || res.status !== 404) return res;
+    } catch {}
+
+    return fetch(`${LIVE_BACKEND_ORIGIN}/api${endpoint}`, opts);
+  }, []);
+
+  const loadBotPlayers = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const params = new URLSearchParams({
+        search: searchQuery.trim(),
+        filter: filterMode
+      });
+
+      const res = await apiFetch(`/admin/bot-players?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          const list: BotPlayerAccount[] = data.bots || [];
+          setStats(data.stats);
+          setBots(list);
+
+          if (list.length > 0) {
+            setSelectedBotId(prev =>
+              prev && list.some(b => b.id === prev) ? prev : list[0].id
+            );
+          } else {
+            setSelectedBotId(null);
+          }
+        }
       }
-    } catch (err: any) {
-      console.error('Error fetching bot accounts:', err);
-      showToast('⚠️ Failed to load bot accounts from Neon DB');
+    } catch (e) {
+      console.warn('Failed to load bot telemetry:', e);
+      showToast('⚠️ Could not sync live bot telemetry');
     } finally {
-      setLoading(false);
+      setIsLoading(false);
     }
-  };
+  }, [apiFetch, searchQuery, filterMode, showToast]);
 
   useEffect(() => {
-    fetchBots();
-  }, []);
+    const timer = setTimeout(() => {
+      void loadBotPlayers();
+    }, searchQuery ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [loadBotPlayers, searchQuery]);
 
   const handleReplenish = async () => {
     try {
       setReplenishing(true);
       const res = await apiClient.admin.replenishBotUsers();
       if (res.success) {
-        showToast('✓ ' + (res.message || 'Low bot balances replenished to 500 ETB!'));
-        await fetchBots();
+        showToast(`✓ ${res.message || 'Low bot balances replenished to 500 ETB!'}`);
+        await loadBotPlayers();
+      } else {
+        showToast('❌ Failed to replenish bot balances');
       }
-    } catch (err: any) {
+    } catch {
       showToast('❌ Failed to replenish bot accounts');
     } finally {
       setReplenishing(false);
     }
   };
 
-  // KPI Calculations
-  const totalBots = bots.length;
-  const totalFloat = bots.reduce((sum, b) => sum + (b.balance || 0), 0);
-  const totalWins = bots.reduce((sum, b) => sum + (b.totalWins || 0), 0);
-  const totalWonCash = bots.reduce((sum, b) => sum + (b.totalWonAmount || 0), 0);
-  const lowBalanceBots = bots.filter(b => b.balance < 50).length;
+  const selectedBot = bots.find(b => b.id === selectedBotId) || bots[0] || null;
 
-  // Filter Logic
-  const filteredBots = bots.filter(b => {
-    if (filterMode === 'low-balance' && b.balance >= 50) return false;
-    if (filterMode === 'winners' && b.totalWins === 0) return false;
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchName = (b.name || '').toLowerCase().includes(q);
-      const matchPhone = (b.phone || '').includes(q);
-      if (!matchName && !matchPhone) return false;
-    }
-    return true;
-  });
-
-  const totalPages = Math.ceil(filteredBots.length / pageSize) || 1;
-  const displayedBots = filteredBots.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const totalCount = bots.length;
+  const totalPages = Math.ceil(totalCount / limit) || 1;
+  const paginatedBots = bots.slice((page - 1) * limit, page * limit);
 
   return (
-    <div className="bots-desk-container" style={{ padding: '0 4px' }}>
-      {/* 1. Hero Banner */}
-      <div className="bots-hero-banner" style={{ border: '1.5px solid #e2e8f0', borderRadius: '20px', padding: '24px', marginBottom: '20px' }}>
-        <div className="bots-hero-left">
-          <div className="bots-hero-icon-box" style={{ background: '#f0fdf4', color: '#16a34a' }}>
-            <i className="fa-solid fa-users-gear"></i>
+    <div className="enqu-dashboard-main">
+      {/* 1. Unified Enqu Header */}
+      <EnquDeskHeader
+        title="Bot Player Accounts"
+        subtitle="200 authentic Ethiopian standby profiles in Room 10, live seated telemetry & Neon DB round wins"
+        badge={`${stats.activeInRoom} / ${stats.totalBots} Active`}
+        rightSlot={
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="enqu-btn-secondary"
+              onClick={() => {
+                void loadBotPlayers();
+                showToast('🔄 Bot roster and live room telemetry refreshed');
+              }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12.5px' }}
+            >
+              <span>↻ Refresh Roster</span>
+            </button>
+            <button
+              type="button"
+              className="enqu-btn-primary"
+              onClick={() => void handleReplenish()}
+              disabled={replenishing}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 14px',
+                fontSize: '12.5px',
+                background: '#16a34a',
+                color: '#fff'
+              }}
+            >
+              <span>{replenishing ? 'Replenishing...' : '⚡ Replenish (< 50 ETB)'}</span>
+            </button>
           </div>
-          <div className="bots-hero-titles">
-            <div className="bots-hero-badge-row">
-              <span className="bots-live-badge" style={{ background: '#dcfce7', color: '#15803d' }}>
-                <span className="pulse-green-dot"></span>
-                <span>200 NEON POSTGRESQL BOT ACCOUNTS ACTIVE</span>
-              </span>
-              <span className="bots-uptime-tag" style={{ background: '#f1f5f9', color: '#475569' }}>
-                Unlimited House Backed
-              </span>
-            </div>
-            <h1 className="bots-hero-main-title" style={{ fontSize: '1.5rem', fontWeight: '900', margin: '6px 0' }}>
-              BOT PLAYER ACCOUNTS & WALLETS DESK
-            </h1>
-            <p className="bots-hero-sub-title" style={{ color: '#64748b', fontSize: '0.875rem', margin: 0 }}>
-              እውነተኛ የውሂብ ጎታ ያላቸው 200 የቦቶች ዋሌቶች፣ ራስ-ሰር ተወራራጅነት እና የቀጥታ አሸናፊነት መዝገብ
-            </p>
+        }
+      />
+
+      {/* 2. Top 4 Live KPI Cards */}
+      <div className="grid g4" style={{ marginBottom: '16px' }}>
+        <div className="card d">
+          <div className="lab">Total Standby Pool</div>
+          <div className="val">{fmt(stats.totalBots)}</div>
+          <div className="tr">
+            <span className="up" style={{ color: '#3fbf62', fontWeight: 700 }}>
+              100% Authentic Roster
+            </span>{' '}
+            <span>Room 10 Only</span>
           </div>
         </div>
 
-        <div className="bots-hero-right" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button
-            type="button"
-            className="btn-action-pill green"
-            onClick={handleReplenish}
-            disabled={replenishing}
-            style={{
-              padding: '10px 18px',
-              fontSize: '0.85rem',
-              fontWeight: '800',
-              borderRadius: '12px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: '#16a34a',
-              color: '#ffffff',
-              border: 'none',
-              boxShadow: '0 4px 12px rgba(22, 163, 74, 0.25)'
-            }}
-          >
-            <i className={`fa-solid ${replenishing ? 'fa-spinner fa-spin' : 'fa-arrows-rotate'}`}></i>
-            <span>{replenishing ? 'Replenishing...' : 'AUTO-REPLENISH (< 50 ETB)'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. KPI Cards */}
-      <div className="bots-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '20px' }}>
-        <div className="bots-kpi-card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', fontSize: '0.8rem', fontWeight: '700' }}>
-            <span>Total Active Bots</span>
-            <i className="fa-solid fa-robot" style={{ color: '#3b82f6' }}></i>
+        <div className="card">
+          <div className="lab">Active in Room 10 Now</div>
+          <div className="val" style={{ color: stats.activeInRoom > 0 ? '#2e9e4f' : 'var(--ink)' }}>
+            {fmt(stats.activeInRoom)} Bots
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#0f172a', margin: '8px 0' }}>
-            {totalBots} <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>Accounts</span>
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: '700' }}>
-            ✓ 100% Seeded in Neon DB
+          <div className="tr" style={{ color: stats.activeInRoom > 0 ? '#2e9e4f' : 'var(--mute)', fontWeight: 600 }}>
+            {stats.activeInRoom > 0 ? '🟢 Live Seated in Lobby' : '⚪ Waiting for Round'}
           </div>
         </div>
 
-        <div className="bots-kpi-card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', fontSize: '0.8rem', fontWeight: '700' }}>
-            <span>House Float in Wallets</span>
-            <i className="fa-solid fa-wallet" style={{ color: '#16a34a' }}></i>
-          </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#16a34a', margin: '8px 0' }}>
-            {totalFloat.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>ETB</span>
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700' }}>
-            {lowBalanceBots > 0 ? `⚠️ ${lowBalanceBots} bots below 50 ETB` : '✓ All balances healthy'}
+        <div className="card">
+          <div className="lab">Hourly Target Range (EAT)</div>
+          <div className="val" style={{ fontSize: '20px' }}>{stats.scheduleRange}</div>
+          <div className="tr" style={{ color: stats.isSleepMode ? '#ef4444' : '#2e9e4f', fontWeight: 600 }}>
+            {stats.scheduleWindowLabel}
           </div>
         </div>
 
-        <div className="bots-kpi-card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', fontSize: '0.8rem', fontWeight: '700' }}>
-            <span>Total Wins Logged</span>
-            <i className="fa-solid fa-trophy" style={{ color: '#eab308' }}></i>
+        <div className="card">
+          <div className="lab">Real Bot Rounds Won</div>
+          <div className="val" style={{ color: '#f59e0b' }}>
+            {fmt(stats.totalBotWins)} <span style={{ fontSize: '13px', color: 'var(--mute)' }}>Wins</span>
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#854d0e', margin: '8px 0' }}>
-            {totalWins} <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>Wins</span>
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700' }}>
-            Recorded in wallet_transactions
-          </div>
-        </div>
-
-        <div className="bots-kpi-card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', fontSize: '0.8rem', fontWeight: '700' }}>
-            <span>Won Payouts Deposited</span>
-            <i className="fa-solid fa-coins" style={{ color: '#f59e0b' }}></i>
-          </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#d97706', margin: '8px 0' }}>
-            {totalWonCash.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>ETB</span>
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: '700' }}>
-            45x Multiplier Real Credits
+          <div className="tr">
+            <span style={{ fontWeight: 600, color: 'var(--ink)' }}>
+              ETB {fmt(stats.totalBotWonAmount)} Paid
+            </span>{' '}
+            <span>Neon DB Ledger</span>
           </div>
         </div>
       </div>
 
-      {/* 3. Search and Filters Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <div style={{ position: 'relative', width: '280px' }}>
-            <i className="fa-solid fa-magnifying-glass" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}></i>
+      {/* 3. Filter Ribbon Card */}
+      <div className="card filter-ribbon-card" style={{ marginBottom: '16px', padding: '12px 16px' }}>
+        <div className="row" style={{ justifyContent: 'space-between', width: '100%', gap: '12px', flexWrap: 'wrap' }}>
+          <div className="row" style={{ gap: '10px', flex: '1 1 300px' }}>
             <input
               type="text"
-              placeholder="Search by bot name or phone..."
+              placeholder="Search by bot name, phone prefix (0911...), or ID..."
               value={searchQuery}
-              onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-              style={{
-                width: '100%',
-                padding: '9px 12px 9px 36px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '0.875rem',
-                outline: 'none'
+              onChange={e => {
+                setSearchQuery(e.target.value);
+                setPage(1);
               }}
+              className="enqu-panel-input"
+              style={{ minWidth: '240px', flex: 1 }}
             />
+
+            <span className="tabs" style={{ margin: 0, display: 'inline-flex', flexWrap: 'wrap' }}>
+              {[
+                { id: 'all', label: `All Bots (${stats.totalBots})` },
+                { id: 'active', label: `Active (${stats.activeInRoom})` },
+                { id: 'top-winners', label: 'Winners' },
+                { id: 'female', label: `Female (${stats.femaleCount})` },
+                { id: 'male', label: `Male (${stats.maleCount})` }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={filterMode === tab.id ? 'on' : ''}
+                  onClick={() => {
+                    setFilterMode(tab.id as any);
+                    setPage(1);
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </span>
           </div>
 
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button
-              type="button"
-              onClick={() => { setFilterMode('all'); setCurrentPage(1); }}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '8px',
-                fontSize: '0.8rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                border: 'none',
-                background: filterMode === 'all' ? '#0f172a' : '#f1f5f9',
-                color: filterMode === 'all' ? '#ffffff' : '#64748b'
-              }}
-            >
-              All ({bots.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => { setFilterMode('low-balance'); setCurrentPage(1); }}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '8px',
-                fontSize: '0.8rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                border: 'none',
-                background: filterMode === 'low-balance' ? '#ef4444' : '#f1f5f9',
-                color: filterMode === 'low-balance' ? '#ffffff' : '#64748b'
-              }}
-            >
-              Low Balance (&lt; 50 ETB)
-            </button>
-            <button
-              type="button"
-              onClick={() => { setFilterMode('winners'); setCurrentPage(1); }}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '8px',
-                fontSize: '0.8rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                border: 'none',
-                background: filterMode === 'winners' ? '#eab308' : '#f1f5f9',
-                color: filterMode === 'winners' ? '#ffffff' : '#64748b'
-              }}
-            >
-              Winners (Wins &gt; 0)
-            </button>
+          <div className="row" style={{ gap: '10px' }}>
+            <span className="tr" style={{ fontSize: '13px', color: 'var(--mute)' }}>
+              Demographics: <strong>{stats.femaleCount} Female</strong> / <strong>{stats.maleCount} Male</strong>
+            </span>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={fetchBots}
-          style={{
-            padding: '8px 14px',
-            borderRadius: '10px',
-            border: '1px solid #cbd5e1',
-            background: '#ffffff',
-            color: '#475569',
-            fontSize: '0.85rem',
-            fontWeight: '700',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <i className="fa-solid fa-rotate-right"></i>
-          <span>Refresh</span>
-        </button>
       </div>
 
-      {/* 4. High-Density Accounts Table */}
-      <div style={{ background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.03)' }}>
-        {loading ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
-            <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '1.5rem', marginBottom: '8px', display: 'block' }}></i>
-            Loading 200 Bot Player Accounts from Neon PostgreSQL...
-          </div>
-        ) : displayedBots.length === 0 ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>
-            No bot accounts match your filter criteria.
-          </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+      {/* 4. Master-Detail Split Layout */}
+      <div className="grid g2" style={{ alignItems: 'start' }}>
+        {/* Left: Bots Table */}
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="wrap" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+            <table className="enqu-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0', color: '#475569', fontWeight: '800' }}>
-                  <th style={{ padding: '12px 16px' }}>#</th>
-                  <th style={{ padding: '12px 16px' }}>Bot Identity & Name</th>
-                  <th style={{ padding: '12px 16px' }}>Phone Number</th>
-                  <th style={{ padding: '12px 16px' }}>Real Wallet Balance</th>
-                  <th style={{ padding: '12px 16px' }}>Bonus</th>
-                  <th style={{ padding: '12px 16px' }}>Total Wins</th>
-                  <th style={{ padding: '12px 16px' }}>Total Won (ETB)</th>
-                  <th style={{ padding: '12px 16px' }}>Account Type</th>
+                <tr>
+                  <th style={{ textAlign: 'left', padding: '12px 14px' }}>Code</th>
+                  <th style={{ textAlign: 'left', padding: '12px 14px' }}>Bot Identity &amp; Phone</th>
+                  <th style={{ textAlign: 'center', padding: '12px 14px' }}>Gender</th>
+                  <th style={{ textAlign: 'center', padding: '12px 14px' }}>Room 10 Status</th>
+                  <th style={{ textAlign: 'right', padding: '12px 14px' }}>Wins</th>
+                  <th style={{ textAlign: 'right', padding: '12px 14px' }}>Won (ETB)</th>
+                  <th style={{ textAlign: 'center', padding: '12px 14px' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {displayedBots.map((b, idx) => {
-                  const globalIdx = (currentPage - 1) * pageSize + idx + 1;
-                  return (
-                    <tr
-                      key={b.id}
-                      style={{
-                        borderBottom: '1px solid #f1f5f9',
-                        background: idx % 2 === 0 ? '#ffffff' : '#fafafa',
-                        transition: 'background 0.15s ease'
-                      }}
-                    >
-                      <td style={{ padding: '12px 16px', color: '#94a3b8', fontWeight: '700' }}>
-                        {globalIdx}
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#e0e7ff', color: '#4338ca', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.78rem' }}>
-                            {b.name.slice(0, 2).toUpperCase()}
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--mute)' }}>
+                      🔄 Fetching live bot roster and engine telemetry...
+                    </td>
+                  </tr>
+                ) : paginatedBots.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--mute)' }}>
+                      No bot accounts match your current filter criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedBots.map(b => {
+                    const isSelected = selectedBot?.id === b.id;
+
+                    return (
+                      <tr
+                        key={b.id}
+                        onClick={() => setSelectedBotId(b.id)}
+                        className={isSelected ? 'sel' : ''}
+                        style={{
+                          cursor: 'pointer',
+                          background: isSelected ? 'var(--chip)' : undefined,
+                          transition: 'background 0.12s ease'
+                        }}
+                      >
+                        <td style={{ padding: '12px 14px', fontFamily: 'monospace', fontSize: '12.5px', color: 'var(--mute)' }}>
+                          {b.botCode}
+                        </td>
+
+                        <td style={{ padding: '12px 14px' }}>
+                          <div className="row" style={{ flexWrap: 'nowrap', gap: '10px', alignItems: 'center' }}>
+                            <span
+                              className="av2"
+                              style={{
+                                width: '34px',
+                                height: '34px',
+                                borderRadius: '50%',
+                                background: b.gender === 'female' ? '#fdf2f8' : '#eff6ff',
+                                color: b.gender === 'female' ? '#db2777' : '#2563eb',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontWeight: 700,
+                                fontSize: '12px',
+                                flexShrink: 0
+                              }}
+                            >
+                              {ini(b.name)}
+                            </span>
+                            <div>
+                              <div style={{ fontWeight: 700, color: 'var(--ink)', fontSize: '14px' }}>
+                                {b.name}
+                              </div>
+                              <div className="tr" style={{ fontSize: '12px', color: 'var(--mute)' }}>
+                                {b.phone}
+                              </div>
+                            </div>
                           </div>
-                          <div>
-                            <strong style={{ color: '#0f172a', display: 'block', fontSize: '0.875rem' }}>{b.name}</strong>
-                            <span style={{ color: '#94a3b8', fontSize: '0.72rem', fontFamily: 'monospace' }}>{b.id.slice(0, 16)}...</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#334155' }}>
-                        {b.phone}
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{ fontWeight: '800', color: b.balance < 50 ? '#dc2626' : '#16a34a' }}>
-                          {b.balance.toFixed(2)} ETB
-                        </span>
-                        {b.balance < 50 && (
-                          <span style={{ marginLeft: '6px', fontSize: '0.68rem', background: '#fee2e2', color: '#991b1b', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
-                            LOW
+                        </td>
+
+                        <td style={{ textAlign: 'center', padding: '12px 14px' }}>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '10px',
+                              background: b.gender === 'female' ? '#fce7f3' : '#dbeafe',
+                              color: b.gender === 'female' ? '#9d174d' : '#1e40af'
+                            }}
+                          >
+                            {b.gender === 'female' ? 'Female' : 'Male'}
                           </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: '#64748b' }}>
-                        {b.bonus.toFixed(2)} ETB
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{
-                          background: b.totalWins > 0 ? '#fef9c3' : '#f1f5f9',
-                          color: b.totalWins > 0 ? '#854d0e' : '#64748b',
-                          padding: '2px 8px',
-                          borderRadius: '6px',
-                          fontWeight: '800',
-                          fontSize: '0.8rem'
-                        }}>
-                          {b.totalWins} {b.totalWins === 1 ? 'Win' : 'Wins'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontWeight: '800', color: b.totalWonAmount > 0 ? '#d97706' : '#94a3b8' }}>
-                        {b.totalWonAmount > 0 ? `+${b.totalWonAmount.toLocaleString()}.00 ETB` : '0.00 ETB'}
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '3px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '800' }}>
-                          🤖 House Bot
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+
+                        <td style={{ textAlign: 'center', padding: '12px 14px' }}>
+                          {b.isSeated ? (
+                            <span
+                              className="b ok"
+                              style={{
+                                fontSize: '11.5px',
+                                padding: '3px 8px',
+                                borderRadius: '12px',
+                                background: '#ecfdf5',
+                                color: '#065f46',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
+                              Seated (Card #{b.activeCartelaId || '—'})
+                            </span>
+                          ) : (
+                            <span
+                              style={{
+                                fontSize: '11.5px',
+                                padding: '3px 8px',
+                                borderRadius: '12px',
+                                background: '#f1f5f9',
+                                color: '#64748b',
+                                fontWeight: 600
+                              }}
+                            >
+                              Standby Pool
+                            </span>
+                          )}
+                        </td>
+
+                        <td
+                          style={{
+                            textAlign: 'right',
+                            padding: '12px 14px',
+                            fontWeight: 700,
+                            color: b.totalWins > 0 ? '#d97706' : 'var(--ink)'
+                          }}
+                        >
+                          {b.totalWins}
+                        </td>
+
+                        <td
+                          style={{
+                            textAlign: 'right',
+                            padding: '12px 14px',
+                            fontWeight: 600,
+                            color: b.totalWonAmount > 0 ? '#16a34a' : 'var(--mute)'
+                          }}
+                        >
+                          {b.totalWonAmount > 0 ? `ETB ${fmt(b.totalWonAmount)}` : '0.00'}
+                        </td>
+
+                        <td style={{ textAlign: 'center', padding: '12px 14px' }}>
+                          <button
+                            type="button"
+                            className="enqu-btn-secondary"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setSelectedBotId(b.id);
+                            }}
+                            style={{ padding: '3px 10px', fontSize: '12px' }}
+                          >
+                            Dossier
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
-        )}
 
-        {/* Pagination Bar */}
-        <div style={{ padding: '12px 16px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.825rem', color: '#64748b' }}>
-          <div>
-            Showing <strong>{(currentPage - 1) * pageSize + 1}</strong> to <strong>{Math.min(currentPage * pageSize, filteredBots.length)}</strong> of <strong>{filteredBots.length}</strong> bots
-          </div>
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                background: currentPage <= 1 ? '#f8fafc' : '#ffffff',
-                color: currentPage <= 1 ? '#94a3b8' : '#0f172a',
-                cursor: currentPage <= 1 ? 'not-allowed' : 'pointer'
-              }}
-            >
-              Previous
-            </button>
-            <span style={{ padding: '6px 12px', fontWeight: '700' }}>
-              {currentPage} / {totalPages}
+          <div className="row" style={{ justifyContent: 'space-between', padding: '12px 16px', borderTop: '1px solid var(--line)' }}>
+            <span className="tr" style={{ fontSize: '13px', color: 'var(--mute)' }}>
+              Showing {totalCount > 0 ? Math.min((page - 1) * limit + 1, totalCount) : 0} to {Math.min(page * limit, totalCount)} of {totalCount} authentic bots
             </span>
-            <button
-              type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                background: currentPage >= totalPages ? '#f8fafc' : '#ffffff',
-                color: currentPage >= totalPages ? '#94a3b8' : '#0f172a',
-                cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer'
-              }}
-            >
-              Next
-            </button>
+
+            <div className="row" style={{ gap: '6px' }}>
+              <button
+                type="button"
+                className="enqu-btn-secondary"
+                disabled={page <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                style={{ padding: '4px 10px', fontSize: '12px', opacity: page <= 1 ? 0.5 : 1 }}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="enqu-btn-secondary"
+                disabled={page >= totalPages}
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                style={{ padding: '4px 10px', fontSize: '12px', opacity: page >= totalPages ? 0.5 : 1 }}
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
+
+        {/* Right: Bot Dossier */}
+        {selectedBot ? (
+          <div className="card" style={{ padding: '18px 20px', position: 'sticky', top: '16px' }}>
+            <div className="row" style={{ flexWrap: 'nowrap', gap: '12px', alignItems: 'center', marginBottom: '16px' }}>
+              <span
+                className="av2 big"
+                style={{
+                  width: '50px',
+                  height: '50px',
+                  borderRadius: '50%',
+                  background: selectedBot.gender === 'female' ? '#fdf2f8' : '#eff6ff',
+                  color: selectedBot.gender === 'female' ? '#db2777' : '#2563eb',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 800,
+                  fontSize: '18px',
+                  flexShrink: 0
+                }}
+              >
+                {ini(selectedBot.name)}
+              </span>
+
+              <div style={{ flex: 1 }}>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: 'var(--ink)' }}>
+                  {selectedBot.name}
+                </h3>
+                <div className="tr" style={{ fontSize: '13px', color: 'var(--mute)' }}>
+                  {selectedBot.botCode} · {selectedBot.phone}
+                </div>
+              </div>
+
+              <span
+                style={{
+                  fontSize: '11.5px',
+                  padding: '3px 10px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                  background: selectedBot.isSeated ? '#ecfdf5' : '#f1f5f9',
+                  color: selectedBot.isSeated ? '#065f46' : '#64748b'
+                }}
+              >
+                {selectedBot.status}
+              </span>
+            </div>
+
+            <div className="two" style={{ gap: '10px', marginBottom: '16px' }}>
+              <div className="card" style={{ background: 'var(--panel)', padding: '12px 14px' }}>
+                <div className="lab" style={{ fontSize: '11.5px', color: 'var(--mute)' }}>Cumulative Wins</div>
+                <div className="val" style={{ margin: '4px 0', fontSize: '20px', fontWeight: 800, color: '#f59e0b' }}>
+                  {selectedBot.totalWins}
+                </div>
+                <div className="tr" style={{ fontSize: '11px', color: 'var(--mute)' }}>Neon DB Rounds</div>
+              </div>
+
+              <div className="card" style={{ background: 'var(--panel)', padding: '12px 14px' }}>
+                <div className="lab" style={{ fontSize: '11.5px', color: 'var(--mute)' }}>Total Won Amount</div>
+                <div className="val" style={{ margin: '4px 0', fontSize: '20px', fontWeight: 800, color: '#2e9e4f' }}>
+                  ETB {fmt(selectedBot.totalWonAmount)}
+                </div>
+                <div className="tr" style={{ fontSize: '11px', color: 'var(--mute)' }}>Net Round Payout</div>
+              </div>
+
+              <div className="card" style={{ background: 'var(--panel)', padding: '12px 14px' }}>
+                <div className="lab" style={{ fontSize: '11.5px', color: 'var(--mute)' }}>Active Cartela</div>
+                <div className="val" style={{ margin: '4px 0', fontSize: '20px', fontWeight: 800, color: 'var(--ink)' }}>
+                  {selectedBot.activeCartelaId ? `#${selectedBot.activeCartelaId}` : '—'}
+                </div>
+                <div className="tr" style={{ fontSize: '11px', color: 'var(--mute)' }}>Room 10 Assignment</div>
+              </div>
+
+              <div className="card" style={{ background: 'var(--panel)', padding: '12px 14px' }}>
+                <div className="lab" style={{ fontSize: '11.5px', color: 'var(--mute)' }}>Current Round</div>
+                <div className="val" style={{ margin: '4px 0', fontSize: '20px', fontWeight: 800, color: 'var(--ink)' }}>
+                  {selectedBot.activeRoundNumber ? `R-${selectedBot.activeRoundNumber}` : 'Standby'}
+                </div>
+                <div className="tr" style={{ fontSize: '11px', color: 'var(--mute)' }}>Engine Status</div>
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--line)', paddingTop: '14px' }}>
+              <h4
+                style={{
+                  margin: '0 0 10px',
+                  fontSize: '13.5px',
+                  fontWeight: 700,
+                  color: 'var(--ink)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px'
+                }}
+              >
+                Bot Profile &amp; Demographics
+              </h4>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--mute)' }}>System ID</span>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--ink)' }}>{selectedBot.id}</span>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--mute)' }}>Demographic Gender</span>
+                  <span style={{ fontWeight: 700, color: selectedBot.gender === 'female' ? '#db2777' : '#2563eb' }}>
+                    {selectedBot.gender === 'female' ? 'Female 🌸' : 'Male ⚡'}
+                  </span>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--mute)' }}>Telecom Prefix</span>
+                  <span style={{ fontWeight: 600, color: 'var(--ink)' }}>
+                    {selectedBot.phone.startsWith('09') ? 'Ethio Telecom (09xx)' : 'Safaricom (07xx)'}
+                  </span>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--mute)' }}>Designated Arena</span>
+                  <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Room 10 (10 ETB Starter)</span>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--mute)' }}>Multi-Room Isolation</span>
+                  <span style={{ fontWeight: 700, color: '#10b981' }}>Rooms 20, 50, 100 Strictly Human Only</span>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--mute)' }}>Database Footprint</span>
+                  <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Zero-DB in Lobby (In-Memory Roster)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="card" style={{ display: 'grid', placeItems: 'center', minHeight: '300px', color: 'var(--mute)' }}>
+            Select a bot profile to view their live dossier.
+          </div>
+        )}
       </div>
     </div>
   );
 };
+
+export default BotAccountsDesk;

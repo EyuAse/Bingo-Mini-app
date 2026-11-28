@@ -1,0 +1,219 @@
+================================================================================
+LOMI BINGO STAGING — SONIC TRANSACTION SUITE REDESIGN & OFFICIAL ACCOUNTS PLAN
+Target Branch: staging ONLY (https://lomi-bingo-staging.onrender.com)
+Target DB:     Neon Staging ONLY (ep-twilight-darkness-b49vvqvw)
+Production:    UNTOUCHED (main branch & prod DB completely isolated)
+================================================================================
+
+1. GOAL & SCOPE
+--------------------------------------------------------------------------------
+Redesign the Lomi Bingo Admin `Transaction` section to match Sonic's exact UI,
+sidebar hierarchy, and operational depth — while keeping 100% of Lomi Bingo's
+live Admin Cashier actions (Approve, Reject, Receipt Slip Verification, SMS Ref
+Copy, Withdrawal Refund) and connecting `Official Accounts` directly to the
+Player App (`DepositPage.tsx`) so Admin-managed receiving accounts update user
+deposit destinations in real time with ZERO errors across Bingo, Keno, Wallet,
+Auth, and other Admin tabs.
+
+Exact Sidebar Tree (matching Sonic screenshot verbatim):
+- Transaction (collapsible group, urgent pending red badge when pendingCount > 0)
+  1) Cash-flow & reward alert    (statusTag: "Live")   -> tab: 'cashflow'
+  2) P2P Cashier                 (pendingCount badge)  -> tab: 'cashier'
+  3) Official Accounts           (statusTag: "Rails")  -> tab: 'official-accounts'
+
+--------------------------------------------------------------------------------
+2. DEEP CROSS-SYSTEM RISK & ERROR AUDIT MATRIX (BINGO / KENO / WALLET / ADMIN)
+--------------------------------------------------------------------------------
+Audited directly against live Neon Staging schema + Lomi Bingo codebase:
+
+RISK 1 — Non-Existent Sonic Tables & Columns (`500` SQL Crashes)
+- Finding:
+  * Staging DB has NO `agent_profiles`, `agent_deposit_requests`,
+    `agent_withdrawal_requests`, `agent_recharge_requests`, `agent_commissions`,
+    `agent_commission_payout_requests`, or `bonus_reward_settings`.
+  * Staging `keno_rounds` has `started_at`, `drawn_at`, `settled_at`,
+    `total_wagered`, `total_payout` — it has NO `created_at` column!
+    Running Sonic-style `COALESCE(started_at, created_at)` on `keno_rounds`
+    would throw `column "created_at" does not exist`.
+- Control:
+  * Query ONLY verified Lomi Bingo columns across `deposit_requests`,
+    `withdrawal_requests`, `wallet_transactions`, `wallets`, `users`,
+    `game_rounds`, `game_tickets`, `keno_rounds` (`started_at`/`settled_at`),
+    `keno_tickets`, `referrals`, plus new `payment_accounts` and
+    `payment_account_audit_logs`.
+  * Keep nullable `owner_label VARCHAR(120) DEFAULT 'Platform Treasury'` on
+    `payment_accounts` (NO `REFERENCES agent_profiles(id)` FK).
+
+RISK 2 — Existing PostgreSQL CHECK Constraints (`23514` Deposit Failure)
+- Finding:
+  * Verified on Staging: `deposit_requests_payment_method_check` allows ONLY
+    `('Telebirr', 'CBE')`, and `server/routes/wallet.ts` line 52 rejects
+    anything else.
+  * Note `withdrawal_requests_payment_method_check` also allows `('Telebirr', 'CBE')`
+    (leave withdrawals restricted to `'Telebirr' | 'CBE'` so WithdrawPage stays untouched).
+- Control:
+  * Migration drops & recreates `deposit_requests_payment_method_check` to allow
+    `('Telebirr', 'CBE', 'M-Pesa')`.
+  * `POST /api/wallet/deposit` accepts `['Telebirr', 'CBE', 'M-Pesa']` cleanly.
+  * Also ensure `wallet_transactions_type_check` & `referrals_status_check` are
+    never violated by any Cashflow/Cashier query.
+
+RISK 3 — Bingo Win Unlock, Referral Bonus, Wallet Balance & Keno Safety
+- Finding:
+  * `POST /api/admin/deposits/:id/approve` in `server/routes/admin.ts`:
+    atomically credits `wallets.balance`, sets `users.has_deposited = TRUE`,
+    unlocks real player probability via `gameEngine.markUserAsDeposited(userId)`,
+    credits 10% one-time referral bonus into referrer `wallets.bonus`, and
+    emits `user_${userId}_balance` & `user_balance_updated` over Socket.IO so
+    Bingo, Keno, and `WalletContext` update immediately.
+  * `POST /api/admin/withdrawals/:id/reject` atomically refunds `wallets.balance`
+    and writes a `wallet_transactions` `'refund'` row.
+- Control:
+  * ZERO edits to `server/routes/admin.ts` deposit/withdrawal approve/reject
+    handlers, `WithdrawPage.tsx`, `WalletContext.tsx`, `BingoGameEngine.ts`,
+    `ethiopianBotRoster.ts`, `cartelaGenerator.ts`, `KenoGameEngine.ts`,
+    `kenoMath.ts`, `provablyFair.ts`, `server/routes/keno.ts`, `server/routes/admin_keno.ts`.
+  * **CRITICAL `AdminContext.transactions` 100-Row Limit Catch**:
+    `AdminContext.approveAndReleaseTransaction(id)` silently returns early if `id`
+    is not found in the local `100`-item `transactions` slice! Therefore the
+    upgraded `P2P Cashier` desk will call `apiClient.admin.approveDeposit(id)`,
+    `approveWithdrawal(id)`, `rejectDeposit(id, reason)`, and
+    `rejectWithdrawal(id, reason)` directly with per-row `processingId` lock
+    (preventing double-click races & missed older rows), then refresh BOTH
+    `/api/admin/cashier-ledger` and `AdminContext.refreshAdminData()`.
+
+RISK 4 — Express Route Precedence & Auth/Token Isolation
+- Finding:
+  * `server/server.ts` mounts `/api/admin/keno`, `/api/admin/players`,
+    `/api/admin/telegram`, `/api/admin`, and `/api/wallet`.
+  * `clone-this repo/src/services/apiClient.ts` uses `sonic_admin_token` /
+    `sonic_auth_token`, whereas Lomi Bingo uses `lomi_admin_token` /
+    `lomi_auth_token` and triggers `lomi_account_suspended` on HTTP `403`.
+- Control:
+  * Mount `adminCashflowRouter` strictly at `/api/admin/cashflow` and
+    `adminTransactionsRouter` at `/api/admin` with non-overlapping paths
+    (`/official-accounts*`, `/cashier-ledger`) protected by `requireAdmin`.
+  * NEVER copy Sonic token keys; all new `apiClient` helpers reuse Lomi Bingo's
+    `getAdminAuthHeader()`, `getAuthHeader()`, `fetchWithRetry()`, and `handleResponse()`.
+  * Make `GET /api/wallet/deposit-accounts` cleanly accessible without `401`
+    blockages and send `Cache-Control: no-cache` so players always see the
+    latest Admin rail state.
+
+RISK 5 — Deposit Daily-Limit Auto-Pause, Stale Cache & Legacy Attribution
+- Finding:
+  * Sonic summed deposits only by `payment_method`, which caused multiple
+    Telebirr accounts to show identical daily totals and false auto-pauses.
+  * UTC midnight (`CURRENT_DATE`) resets 3 hours off Ethiopia time (EAT UTC+3).
+- Control:
+  * Add nullable `target_account_id UUID REFERENCES payment_accounts(id) ON DELETE SET NULL`
+    and `target_account_number VARCHAR(100)` on `deposit_requests`.
+  * When `targetAccountId` is provided in `POST /api/wallet/deposit`, validate the
+    selected account is `is_active = true AND status = 'Active' AND is_verified = true`
+    (returning friendly error if Admin just paused it); keep `targetAccountId`
+    optional so legacy/offline clients never break.
+  * Evaluate daily totals in `Africa/Addis_Ababa` (EAT, UTC+3) and attribute by
+    `target_account_id` (falling back to provider display only for legacy rows
+    where `target_account_id IS NULL`, without false-triggering `auto_pause`).
+  * Refresh `DepositPage.tsx` on mount, on Socket.IO `official_accounts_updated`,
+    and on `visibilitychange` window focus. Keep `paymentReceivers.ts` strictly as
+    offline/network-error fallback — NEVER overriding a valid empty/paused rail
+    when the server returns `200 OK`.
+
+RISK 6 — CSS Scope Leaks, Missing Enqu Classes, & Extra Package Bloat
+- Finding:
+  * Lomi's `src/styles/admin-enqu.css` scopes `.card`, `.tabs`, `.wrap`, etc.
+    to `.enqu-dashboard-main`. `CashflowDesk.tsx` uses `.enqu-cashflow-desk` and
+    `OfficialAccountsDesk.tsx` uses `.official-accounts-enqu-root`.
+  * `lomi-bingo` `package.json` does NOT have `jspdf` / `jspdf-autotable`.
+- Control:
+  * Import `src/styles/admin-official-accounts.css` ONLY inside lazy
+    `src/pages/AdminPage.tsx` (`KenoPage`, `BingoPage`, `DepositPage`, `WithdrawPage`
+    load 0 bytes of Admin CSS).
+  * Audit/ensure `.pillbox`, `.enqu-panel-input`, `.enqu-table`, `.modalbg`, `.modal`,
+    `.two`, `.enqu-btn-secondary` work cleanly inside `.enqu-dashboard-main` in
+    `admin-enqu.css` without altering existing styles used by `DashboardOverview`,
+    `PlayerAccountsDesk`, `BotAccountsDesk`, `BotEngineControllerDesk`,
+    `KenoAdminDesk`, `CartelasDesk`, or `TelegramBotDesk`.
+  * Replace Sonic's `jspdf` export in `CashflowDesk.tsx` with zero-dependency
+    CSV Blob Download + Printable HTML Statement (`window.print`).
+  * Exclude `users.is_bot = true` bots from Real Player Liabilities in Treasury
+    Balance Sheet (or report bot float separately) so 200 bots don't skew audits.
+
+--------------------------------------------------------------------------------
+3. PHASED IMPLEMENTATION BREAKDOWN (STAGING ONLY)
+--------------------------------------------------------------------------------
+
+PHASE 1 — Neon Staging Schema Migration, Seeding & Backend APIs
+--------------------------------------------------------------------------------
+1.1 SQL Migration (`server/db/migrations/20261128_official_accounts_and_cashflow.sql`
+    + safe apply script):
+    - Create `payment_accounts` & `payment_account_audit_logs`.
+    - Widen `deposit_requests_payment_method_check` to `('Telebirr', 'CBE', 'M-Pesa')`.
+    - Add nullable `target_account_id` + `target_account_number` to `deposit_requests`.
+    - Idempotent seed (only if empty) from `src/config/paymentReceivers.ts`:
+      1. `Telebirr` Primary: `0952013863` — `Abduurehim Sheycho` (`Account 1`)
+      2. `Telebirr` Secondary: `0998983344` — `Mekonen Woldekidane` (`Account 2`)
+      3. `CBE` Primary: `0998983344` — `Yenegeta atalay` (`CBE Birr`)
+1.2 `server/routes/admin_transactions.ts` (mounted at `/api/admin`, `requireAdmin`):
+    - Official Accounts: `GET /official-accounts`, `POST /official-accounts`,
+      `PUT /official-accounts/:id`, `PATCH /official-accounts/:id/toggle`,
+      `/auto-pause`, `/verify`, `/primary`, `POST /official-accounts/:id/deactivate`,
+      `/reactivate`, `DELETE /official-accounts/:id` (all emit `official_accounts_updated`
+      and write `payment_account_audit_logs`).
+    - Cashier Surveillance + Queue: `GET /cashier-ledger` (timeframed & filtered
+      union of `deposit_requests` and `withdrawal_requests`, including receipt URL
+      `/api/admin/deposits/:id/receipt`, user phone/username, rejection notes, KPIs).
+1.3 `server/routes/admin_cashflow.ts` (mounted at `/api/admin/cashflow`, `requireAdmin`):
+    - `GET /kpis`, `/trend`, `/stream`, `/gaming-breakdown` (Bingo Rooms 10/20/50/100
+      + Fast Keno from `keno_rounds`/`keno_tickets` using `started_at`/`settled_at`),
+      `/treasury-balance` (real player liabilities excluding bots + bonus float +
+      referral rewards summary + payout-to-inflow alert flags).
+1.4 `server/routes/wallet.ts`:
+    - `GET /api/wallet/deposit-accounts` (`Cache-Control: no-cache`, active verified
+      non-limit-exhausted accounts ordered `is_primary DESC, display_order ASC`).
+    - Update `POST /api/wallet/deposit` to accept `('Telebirr', 'CBE', 'M-Pesa')`
+      and optional `targetAccountId` / `targetAccountNumber`.
+
+PHASE 2 — Sidebar Tree + Official Accounts Desk (Sonic UI) + `DepositPage` Sync
+--------------------------------------------------------------------------------
+2.1 `src/components/admin/AdminSidebar.tsx` & `src/pages/AdminPage.tsx`:
+    - Add `'official-accounts'` tab and exact screenshot `Transaction` tree:
+      `Cash-flow & reward alert`, `P2P Cashier`, `Official Accounts` (`Rails`).
+2.2 `src/styles/admin-official-accounts.css` (scoped `.official-accounts-enqu-root`,
+    imported only in `AdminPage.tsx`) + `src/components/admin/OfficialAccountsDesk.tsx`
+    + `apiClient.admin.*OfficialAccount*` methods (using `lomi_admin_token`).
+2.3 `src/components/wallet/PaymentLogos.tsx` (`MpesaLogo` with crisp SVG fallback).
+2.4 `src/pages/DepositPage.tsx` + `apiClient.wallet.getDepositAccounts()`:
+    - Fetch active accounts from backend + live Socket.IO `official_accounts_updated` +
+      `visibilitychange` sync; preserve multi-account Swap button, show clear paused
+      rail notice if all accounts on a provider are off, keep `paymentReceivers.ts` as
+      offline fallback only, send `targetAccountId` + `targetAccountNumber` on submit.
+
+PHASE 3 — P2P Cashier UI Redesign (Sonic Enqu + Direct Approve/Reject/Receipt)
+--------------------------------------------------------------------------------
+3.1 Upgrade `src/components/admin/CashierDesk.tsx` & verify `.enqu-dashboard-main`
+    helper classes in `src/styles/admin-enqu.css`:
+    - Sonic Enqu 4 KPI cards, filter ribbon, high-density table, pagination, Audit
+      & Slip Dossier Modal (viewing `/api/admin/deposits/:id/receipt`).
+    - Direct Approve (`approveDeposit` / `approveWithdrawal`) & Reject modal
+      (`rejectDeposit` / `rejectWithdrawal` with preset + custom reason) with
+      per-row `processingId` lock in both table rows and Dossier modal.
+
+PHASE 4 — Cash-flow & Reward Alert UI Redesign (`CashflowDesk.tsx`)
+--------------------------------------------------------------------------------
+4.1 Add `src/components/admin/CashflowDesk.tsx` (wired to `'cashflow'` in `AdminPage.tsx`):
+    - Sonic Enqu `Cashflow & Treasury Surveillance` UI + **Reward & Bonus Alert Strip**
+      (active Bonus Float, Referral Rewards Pending/Credited, High-Outflow Ratio Alert),
+      Bingo + Fast Keno breakdown tab, Treasury Balance Sheet, and CSV/Print export.
+
+PHASE 5 — Static, Regression & Live Staging E2E Sign-Off
+--------------------------------------------------------------------------------
+5.1 `npx.cmd tsc --noEmit` & `npm.cmd run build` (verify lazy chunks & CSS isolation).
+5.2 Boundary diff audit (`git diff` confirms 0 edits to game engines & `WithdrawPage.tsx`).
+5.3 Run regression scripts: `test_keno_guards.ts`, `test_keno_rtp_guard.ts`,
+    `test_night_zero_bot_waiting.ts`, `test_room10_hourly_schedule.ts`,
+    `test_phase3_dynamic_probability.ts`.
+5.4 Deploy `staging` to Render & run live Staging E2E verification across Official Accounts,
+    `GET /api/wallet/deposit-accounts` toggle propagation, Deposit/Withdraw Cashier
+    flows, Cashflow 5-endpoint health, Keno public APIs, and cleanup temporary DB rows.
+================================================================================

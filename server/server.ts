@@ -13,10 +13,22 @@ import { checkDbConnection } from './db.ts';
 
 import authRouter from './routes/auth.ts';
 import walletRouter from './routes/wallet.ts';
+import { bonusDropRouter } from './routes/bonus_drop.ts';
 import adminRouter from './routes/admin.ts';
+import { adminPlayersRouter } from './routes/admin_players.ts';
+import { adminTransactionsRouter } from './routes/admin_transactions.ts';
+import { adminCashflowRouter } from './routes/admin_cashflow.ts';
+import { adminRewardsRouter } from './routes/admin_rewards.ts';
 import telegramBotRouter from './routes/telegramBot.ts';
+import kenoRouter from './routes/keno.ts';
+import aviatorRouter from './routes/aviator.ts';
+import { adminAviatorRouter } from './routes/admin_aviator.ts';
 import { setupGameSockets } from './sockets/gameSocket.ts';
+import { setupKenoSockets } from './sockets/kenoSocket.ts';
+import { setupAviatorSockets } from './sockets/aviatorSocket.ts';
 import { gameEngine } from './game/BingoGameEngine.ts';
+import { kenoEngine } from './game/KenoGameEngine.ts';
+import { aviatorEngine } from './game/AviatorGameEngine.ts';
 import { telegramBotService } from './services/telegramBotService.ts';
 
 import rateLimit from 'express-rate-limit';
@@ -43,10 +55,13 @@ initSocketIO(server, CORS_ORIGIN);
 
 // Setup Multiplayer Game Socket Handlers
 setupGameSockets(io);
+setupKenoSockets(io, kenoEngine);
+setupAviatorSockets(io, aviatorEngine);
 
 // Security & Body Parsers
 app.use(helmet({
   contentSecurityPolicy: false,
+  xFrameOptions: process.env.SERVE_DIST_IN_STAGING === 'true' ? false : { action: 'sameorigin' },
   crossOriginResourcePolicy: { policy: 'cross-origin' }
 }));
 
@@ -305,10 +320,18 @@ const walletLimiter = rateLimit({
 
 // Mount Routes with Rate Limiting
 app.use('/api/auth', authLimiter, authRouter);
+app.use('/api/wallet/bonus-drop', bonusDropRouter);
 app.use('/api/wallet', walletLimiter, walletRouter);
+app.use('/api/admin/players', adminPlayersRouter);
+app.use('/api/admin/cashflow', adminCashflowRouter);
+app.use('/api/admin/rewards', adminRewardsRouter);
+app.use('/api/admin', adminTransactionsRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/admin/telegram', telegramBotRouter);
 app.use('/api/telegram', telegramBotRouter);
+app.use('/api/keno', kenoRouter);
+app.use('/api/aviator', aviatorRouter);
+app.use('/api/admin/aviator', adminAviatorRouter);
 
 // Public Inbound Telegram Webhook aliases (accepts /api/telegram-webhook, /api/telegram/webhook, /telegram-webhook)
 app.post(['/api/telegram-webhook', '/api/telegram/webhook', '/telegram-webhook'], async (req, res) => {
@@ -322,22 +345,70 @@ app.post(['/api/telegram-webhook', '/api/telegram/webhook', '/telegram-webhook']
 });
 
 // Production Edge Shield: Offload all static frontend & asset traffic to Cloudflare CDN to preserve 0 MB Render bandwidth
-const cloudflareFrontendUrl = (process.env.TELEGRAM_WEBAPP_URL || 'https://bingo-mini-app.asefaeyob962.workers.dev').replace(/\/+$/, '');
-app.use((req, res, next) => {
-  if (
-    req.path.startsWith('/api') ||
-    req.path.startsWith('/socket.io') ||
-    req.path.startsWith('/telegram-webhook')
-  ) {
-    return next();
-  }
-  if (req.method === 'GET' || req.method === 'HEAD') {
-    const targetUrl = `${cloudflareFrontendUrl}${req.url}`;
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    return res.redirect(301, targetUrl);
-  }
-  next();
-});
+// On isolated Staging Render (when SERVE_DIST_IN_STAGING=true), serve local dist/ directly so Staging tests never touch Cloudflare.
+const distPath = path.resolve(__dirname, '..', 'dist');
+const distIndexFile = path.join(distPath, 'index.html');
+const serveDistInStaging = process.env.SERVE_DIST_IN_STAGING === 'true' && fs.existsSync(distIndexFile);
+
+if (serveDistInStaging) {
+  console.log('🧪 [Staging Static Server] Serving built frontend from dist/ (SERVE_DIST_IN_STAGING=true)');
+  app.use(
+    express.static(distPath, {
+      index: false,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      }
+    })
+  );
+  app.use((req, res, next) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/socket.io') ||
+      req.path.startsWith('/telegram-webhook')
+    ) {
+      return next();
+    }
+    // Never return index.html (200 text/html) for missing static/chunk assets
+    if (
+      req.path.startsWith('/assets/') ||
+      /\.(js|mjs|cjs|css|map|png|jpe?g|gif|webp|svg|ico|mp3|wav|ogg|woff2?|ttf|eot|json|wasm)$/i.test(req.path)
+    ) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.status(404).type('text/plain').send('Asset not found');
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return res.sendFile(distIndexFile);
+    }
+    next();
+  });
+} else {
+  const cloudflareFrontendUrl = (process.env.TELEGRAM_WEBAPP_URL || 'https://bingo-mini-app.asefaeyob962.workers.dev').replace(/\/+$/, '');
+  app.use((req, res, next) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/socket.io') ||
+      req.path.startsWith('/telegram-webhook')
+    ) {
+      return next();
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const targetUrl = `${cloudflareFrontendUrl}${req.url}`;
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.redirect(301, targetUrl);
+    }
+    next();
+  });
+}
 
 // Global Error Handler
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -362,6 +433,12 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`🚀 [Lomi Bingo Server] Running on http://localhost:${PORT}`);
     console.log(`📊 [Neon PostgreSQL] Connection Pool Active`);
     console.log(`🎮 [Bingo Engine] 4 Game Rooms Initialized`);
+    kenoEngine.initializeFromDatabase().catch((err: any) => {
+      console.error('❌ [Keno Engine Init Error]:', err?.message || err);
+    });
+    aviatorEngine.initializeFromDatabase().catch((err: any) => {
+      console.error('❌ [Aviator Engine Init Error]:', err?.message || err);
+    });
     telegramBotService.healBroadcastSequence().catch(err => {
       console.warn('⚠️ [TelegramBotService] Sequence auto-sync deferred:', err.message || err);
     });

@@ -10,3 +10,4 @@ scratch
 .env*.local
 backups/
 public/assets/audio_backup/
+clone-this repo/

@@ -1,6 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { getApiBase, LIVE_BACKEND_ORIGIN } from '../../config/env.ts';
+import { getAdminAuthHeader } from '../../services/apiClient.ts';
+import { useAdmin } from '../../context/AdminContext.tsx';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
 interface BotStatus {
   isConnected: boolean;
@@ -16,11 +19,14 @@ interface BotStatus {
     channelId: string;
     autoPostMegaWins: boolean;
     megaWinThreshold: number;
+    autoPostKenoWins?: boolean;
+    kenoWinThreshold?: number;
   };
   metrics: {
     totalTelegramUsers: number;
     activeBotSubscribers: number;
     totalBroadcasts: number;
+    channelMembers?: number;
   };
 }
 
@@ -41,205 +47,269 @@ interface BroadcastItem {
   created_at: string;
 }
 
+const fmt = (n: number | string) => Number(n || 0).toLocaleString('en-US');
+
 export const TelegramBotDesk: React.FC = () => {
   const { showToast } = useApp();
+  const { registerBonus } = useAdmin();
+
+  const [activeTab, setActiveTab] = useState<'ads' | 'chan' | 'start' | 'cfg' | 'hist'>('ads');
+  const [targetDest, setTargetDest] = useState<'bot' | 'channel' | 'test'>('channel');
 
   const [loading, setLoading] = useState<boolean>(true);
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [broadcasts, setBroadcasts] = useState<BroadcastItem[]>([]);
-
-  // Config Form State
-  const [botToken, setBotToken] = useState<string>('');
-  const [webAppUrl, setWebAppUrl] = useState<string>('');
-  const [channelId, setChannelId] = useState<string>('');
-  const [autoPostWins, setAutoPostWins] = useState<boolean>(true);
-  const [winThreshold, setWinThreshold] = useState<number>(300);
-  const [isSavingConfig, setIsSavingConfig] = useState<boolean>(false);
-  const [isSettingMenu, setIsSettingMenu] = useState<boolean>(false);
-
-  // Ad / Campaign Composer State
-  const [targetType, setTargetType] = useState<'channel' | 'all_users' | 'test'>('channel');
-  const [targetChatId, setTargetChatId] = useState<string>('');
-  const [adTitle, setAdTitle] = useState<string>('Weekend 10,000 ETB Mega Pot Tournament! 🍋🏆');
-  const [adText, setAdText] = useState<string>(
-    '🎉 <b>ታላቅ የሳምንቱ መጨረሻ የቢንጎ ውድድር!</b>\n\n' +
-    '💰 አጠቃላይ የሽልማት ፈንድ: <b>10,000 ETB!</b>\n' +
-    '⚡ ፈጣን ክፍያዎች በቴሌብር እና በሲቢኢ ብር\n' +
-    '🎁 አዲስ ለተመዘገቡ ተጫዋቾች <b>10 ETB ነፃ ቦነስ</b> ተዘጋጅቷል!\n\n' +
-    'ካርቴላዎን አሁኑኑ ይቁረጡ እና ያሸንፉ! 👇'
-  );
-  const [adPhoto, setAdPhoto] = useState<string>(
-    'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80'
-  );
-  const [adButtonText, setAdButtonText] = useState<string>('🎮 Play Bingo Now & Get 10 ETB');
-  const [adButtonUrl, setAdButtonUrl] = useState<string>('');
-  const [pinMessage, setPinMessage] = useState<boolean>(true);
-  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
-  const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
-  const [broadcastFeedback, setBroadcastFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-
-  // Channel Health Verification State
-  const [channelHealth, setChannelHealth] = useState<{
-    loading: boolean;
-    ok: boolean;
-    canPost: boolean;
-    title?: string;
-    channel?: string;
-    description?: string;
-  } | null>(null);
-
-  // Bot Profile & Welcome Greeting State
-  const [botDescription, setBotDescription] = useState<string>(
-    "🍋 Welcome to Lomi Bingo! Ethiopia's #1 Live Real-Time Multiplayer Bingo in Telegram. 10 ETB Welcome Gift, 400 Cartelas, Instant Cashier Payouts!"
-  );
-  const [botShortDescription, setBotShortDescription] = useState<string>(
-    "🍋 Lomi Bingo: Live multiplayer bingo with instant payouts!"
-  );
-  const [botWelcomeText, setBotWelcomeText] = useState<string>(
-    '👋 <b>እንኳን ወደ ሎሚ ቢንጎ በደህና መጡ!</b> 🍋🎯\n' +
-    '<b>Welcome to Lomi / Betika Bingo!</b>\n\n' +
-    '🇪🇹 Ethiopia\'s #1 Real-Time Multiplayer Live Bingo in Telegram!\n\n' +
-    '🎁 <b>10 ETB Welcome Bonus</b> for new players\n' +
-    '⚡ <b>Instant Cashier Withdrawals & Deposits</b>\n' +
-    '🎙️ <b>Authentic Voice Caller</b> in Amharic and English!\n' +
-    '🛡️ <b>Disconnect Protection:</b> Never lose a win even on network drops!\n\n' +
-    'Tap the button below to launch the game and start winning! 👇'
-  );
-  const [botWelcomePhoto, setBotWelcomePhoto] = useState<string>('');
-  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
-  const [isSavingWelcome, setIsSavingWelcome] = useState<boolean>(false);
-  const [isSettingCommands, setIsSettingCommands] = useState<boolean>(false);
-
-  // In-Bot Promotional Ads Engine State & Active Section
-  const [activeSection, setActiveSection] = useState<'in_bot_promo' | 'channel' | 'profile' | 'config' | 'history' | 'all'>('in_bot_promo');
   const [activePromo, setActivePromo] = useState<{
     title: string;
     messageText: string;
     photoUrl: string;
     buttonText: string;
     buttonUrl: string;
-    updatedAt?: string | null;
   } | null>(null);
-  const [isSavingPromo, setIsSavingPromo] = useState<boolean>(false);
-  const [crossPostChannel, setCrossPostChannel] = useState<boolean>(false);
 
-  // Curated High-Converting In-Bot Promo Presets
-  const PROMO_PRESETS = [
+  // Campaign Form State
+  const [campaignTitle, setCampaignTitle] = useState<string>('Weekend 10,000 ETB Mega Pot Tournament! 🏆');
+  const [bannerUrl, setBannerUrl] = useState<string>('/assets/images/bingo-hero-banner.png');
+  const [caption, setCaption] = useState<string>(
+    '🎉 <b>Weekend Mega Pot Bingo Tournament!</b>\n\n' +
+      '💰 Total prize: <b>10,000 ETB!</b>\n' +
+      '⚡ Fast deposits by Telebirr and CBE Birr\n' +
+      `🎁 New players get <b>${registerBonus} ETB free bonus!</b>\n\n` +
+      'ይጫወቱ እና ያሸንፉ! (Play and win!)'
+  );
+  const [btnText, setBtnText] = useState<string>('🎮 Play Lomi Bingo Now');
+  const [btnUrl, setBtnUrl] = useState<string>('https://t.me/LomiBingobot/play');
+  const [channelInput, setChannelInput] = useState<string>('@LomiBingoEthiopia');
+  const [pinPost, setPinPost] = useState<boolean>(true);
+
+  // Greeting & Profile State
+  const [welcomeGreeting, setWelcomeGreeting] = useState<string>(
+    '👋 <b>Welcome to Lomi Bingo!</b> 🍋👑\n\n' +
+      'Ethiopia’s #1 Live Real-Time Multiplayer Bingo in Telegram.\n' +
+      `💰 <b>${registerBonus} ETB Free Welcome Bonus</b> for all new players!\n` +
+      '⚡ Instant Cashier Deposits & Withdrawals via Telebirr and CBE.\n\n' +
+      'Tap the button below to join live rooms now! 👇'
+  );
+
+  // Settings State
+  const [webAppUrlInput, setWebAppUrlInput] = useState<string>('');
+  const [autoPostMegaWins, setAutoPostMegaWins] = useState<boolean>(false);
+  const [megaWinThreshold, setMegaWinThreshold] = useState<string>('500');
+  const [autoPostKenoWins, setAutoPostKenoWins] = useState<boolean>(false);
+  const [kenoWinThreshold, setKenoWinThreshold] = useState<string>('500');
+  const [autoPostAviatorWins, setAutoPostAviatorWins] = useState<boolean>(false);
+  const [aviatorWinThreshold, setAviatorWinThreshold] = useState<string>('500');
+  const [webhookUrlStatus, setWebhookUrlStatus] = useState<string>('');
+  const [campaignMode, setCampaignMode] = useState<'bingo' | 'keno' | 'aviator' | 'dual'>('bingo');
+  const [isPostingKenoSpotlight, setIsPostingKenoSpotlight] = useState<boolean>(false);
+  const [isPostingAviatorSpotlight, setIsPostingAviatorSpotlight] = useState<boolean>(false);
+
+  // Action Loading States
+  const [isPublishing, setIsPublishing] = useState<boolean>(false);
+  const [isSavingPromo, setIsSavingPromo] = useState<boolean>(false);
+  const [isUpdatingMenu, setIsUpdatingMenu] = useState<boolean>(false);
+  const [isSyncingCommands, setIsSyncingCommands] = useState<boolean>(false);
+  const [isSavingGreeting, setIsSavingGreeting] = useState<boolean>(false);
+  const [isTestingChannel, setIsTestingChannel] = useState<boolean>(false);
+  const [isSavingConfig, setIsSavingConfig] = useState<boolean>(false);
+  const [isSyncingWebhook, setIsSyncingWebhook] = useState<boolean>(false);
+  const [channelVerified, setChannelVerified] = useState<boolean>(false);
+  const [channelStatusNote, setChannelStatusNote] = useState<string>('');
+
+  const TEMPLATES = [
     {
-      id: 'welcome_10',
-      name: '10 ETB Welcome Bonus',
-      badge: 'Popular Gift',
-      badgeBg: '#dcfce7',
-      badgeColor: '#166534',
-      icon: 'fa-gift',
-      title: '🎁 10 ETB Welcome Bonus for New Players!',
-      text:
+      id: 'welcome',
+      icon: '🎁',
+      name: `${registerBonus} ETB Welcome Bonus`,
+      sub: 'Popular Gift · Amharic & English',
+      title: `🎁 ${registerBonus} ETB Welcome Bonus for New Players!`,
+      banner: '/assets/images/auth-gift.jpg',
+      caption:
         '👋 <b>እንኳን ወደ ሎሚ ቢንጎ በደህና መጡ!</b> 🍋🎁\n' +
-        '<b>10 ETB Free Welcome Bonus!</b>\n\n' +
-        '💰 አዲስ ለተመዘገቡ ተጫዋቾች <b>10 ETB ነፃ ቦነስ</b> ተዘጋጅቷል!\n' +
+        `<b>${registerBonus} ETB Free Welcome Gift!</b>\n\n` +
+        `💰 አዲስ ለተመዘገቡ ተጫዋቾች <b>${registerBonus} ETB ነፃ ቦነስ</b> ተዘጋጅቷል!\n` +
         '⚡ ፈጣን ተቀማጭ እና ወጪ ክፍያዎች በቴሌብር እና በሲቢኢ ብር\n' +
-        '🎙️ የቀጥታ የድምፅ ጠሪ በአማርኛ እና በእንግሊዝኛ!\n' +
-        '🛡️ የኔትወርክ መቋረጥ ጥበቃ ዋስትና!\n\n' +
+        '🎙️ የቀጥታ የድምፅ ጠሪ በአማርኛ እና በእንግሊዝኛ!\n\n' +
         'ካርቴላዎን አሁኑኑ ቆርጠው ይሸለሙ! 👇',
-      photo: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80',
-      buttonText: '🎁 Claim 10 ETB & Play Now'
+      btn: `🎁 Claim ${registerBonus} ETB Bonus`
     },
     {
-      id: 'tournament_10k',
+      id: 'tournament',
+      icon: '🏆',
       name: '10,000 ETB Tournament',
-      badge: 'Weekend Mega',
-      badgeBg: '#fef3c7',
-      badgeColor: '#b45309',
-      icon: 'fa-trophy',
-      title: '🏆 Weekend 10,000 ETB Mega Pot Tournament!',
-      text:
-        '🎉 <b>ታላቅ የሳምንቱ መጨረሻ የቢንጎ ውድድር!</b> 🍋🏆\n\n' +
-        '💰 አጠቃላይ የሽልማት ፈንድ: <b>10,000 ETB!</b>\n' +
-        '🏟️ ክፍሎች: 20 ETB, 50 ETB & 100 ETB ፕሪሚየም ክፍሎች\n' +
-        '⚡ ከፍተኛ አሸናፊዎች በቅጽበት ይከፈላቸዋል!\n' +
-        '🎁 ለእያንዳንዱ አዲስ ተጫዋች <b>10 ETB ቦነስ</b>!\n\n' +
-        'ቦታዎን አሁኑኑ ይያዙ እና ከፍተኛውን ጃክፖት ያሸንፉ! 👇',
-      photo: 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?w=800&auto=format&fit=crop&q=80',
-      buttonText: '🏆 Join Weekend Tournament Now'
+      sub: 'Weekend Mega · Amharic & English',
+      title: 'Weekend 10,000 ETB Mega Pot Tournament! 🏆',
+      banner: '/assets/images/bingo-hero-banner.png',
+      caption:
+        '🎉 <b>Weekend Mega Pot Bingo Tournament!</b>\n\n' +
+        '💰 Total prize: <b>10,000 ETB!</b>\n' +
+        '⚡ Fast deposits by Telebirr and CBE Birr\n' +
+        `🎁 New players get <b>${registerBonus} ETB free bonus!</b>\n\n` +
+        'ይጫወቱ እና ያሸንፉ! (Play and win!)',
+      btn: '🏆 Join Tournament Now'
     },
     {
-      id: 'deposit_match',
-      name: '200% Deposit Match',
-      badge: 'Cashier Boost',
-      badgeBg: '#e0f2fe',
-      badgeColor: '#0369a1',
-      icon: 'fa-bolt',
-      title: '⚡ 200% Instant Deposit Match Bonus!',
-      text:
-        '⚡ <b>ልዩ የ200% ተቀማጭ ቦነስ አቅርቦት!</b> 🍋💵\n\n' +
-        '💳 በቴሌብር ወይም በሲቢኢ ብር ተቀማጭ ሲያደርጉ <b>ተጨማሪ 200% ቦነስ</b> ያግኙ!\n' +
-        '🎯 ዝቅተኛ ተቀማጭ: 50 ETB ብቻ\n' +
+      id: 'deposit',
+      icon: '⚡',
+      name: 'Deposit Boost',
+      sub: 'Cashier Boost · Amharic & English',
+      title: '⚡ Instant Telebirr & CBE Deposit Bonus!',
+      banner: '/assets/images/fast-bingo-exact-hero.jpg',
+      caption:
+        '⚡ <b>ልዩ የተቀማጭ ቦነስ አቅርቦት!</b> 🍋💵\n\n' +
+        '💳 በቴሌብር ወይም በሲቢኢ ብር ተቀማጭ ሲያደርጉ <b>ፈጣን ማረጋገጫ</b> ያግኙ!\n' +
+        '🎯 ዝቅተኛ ተቀማጭ: 10 ETB ብቻ\n' +
         '⚡ ቅጽበታዊ ራስ-ሰር የሂሳብ ማስተካከያ በካሽየር\n\n' +
         'አሁኑኑ ተቀማጭ ያድርጉ እና የጨዋታ ሚዛንዎን ያሳድጉ! 👇',
-      photo: 'https://images.unsplash.com/photo-1563013544-824ae1b704d3?w=800&auto=format&fit=crop&q=80',
-      buttonText: '⚡ Deposit Now & Get 200% Bonus'
+      btn: '⚡ Deposit & Play Now'
     },
     {
       id: 'happy_hour',
-      name: 'Happy Hour 2x Win',
-      badge: 'Limited Time',
-      badgeBg: '#fce7f3',
-      badgeColor: '#be185d',
-      icon: 'fa-moon',
-      title: '🌙 Happy Hour 2x Double Win Multiplier!',
-      text:
-        '🌙 <b>የደስታ ሰዓት (Happy Hour) የ2 እጥፍ ክፍያ!</b> 🍋✨\n\n' +
-        '🔥 በሚቀጥሉት 2 ሰዓታት ውስጥ በሁሉም ክፍሎች የሚገኙ አሸናፊዎች <b>2 እጥፍ ድል</b> ያገኛሉ!\n' +
-        '🎲 400 ካርቴላዎች ዝግጁ ሆነዋል\n' +
+      mode: 'bingo' as const,
+      icon: '🌙',
+      name: 'Prime-Time Peak',
+      sub: 'Evening Rush · Amharic & English',
+      title: '🌙 Prime-Time Peak Arena — 400–500 ETB Pots!',
+      banner: '/assets/images/auth-hero.jpg',
+      caption:
+        '🌙 <b>የምሽቱ ልዩ የቢንጎ እና ኬኖ ሰዓት!</b> 🍋✨\n\n' +
+        '🔥 በ10 ብር ክፍል ውስጥ ከ40–50 ተጫዋቾች ጋር <b>ትልቅ ድል</b> ይጠብቅዎታል!\n' +
+        '🎲 400 ካርቴላዎች እና 80-ኳስ ፈጣን ኬኖ ዝግጁ ሆነዋል\n' +
         '⚡ የቀጥታ ፈጣን ክፍያዎች\n\n' +
         'እድልዎን አሁኑኑ ይሞክሩ! 👇',
-      photo: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80',
-      buttonText: '🔥 Play Happy Hour 2x Now'
+      btn: '🔥 Play Lomi Now'
+    },
+    {
+      id: 'keno_vip_launch',
+      mode: 'keno' as const,
+      icon: '🎱',
+      name: 'Fast Keno VIP Arena',
+      sub: '80-Ball Luxury · ?startapp=keno',
+      title: '🎱 LOMI FAST KENO — VIP 80-Ball Arena Live!',
+      banner: '/assets/images/fast-keno-hero-exact.png',
+      caption:
+        '🎱 <b>ሎሚ ፈጣን ኬኖ — VIP 80-ኳስ አሬና!</b> ✨💎\n\n' +
+        '🎯 ከ1 እስከ 10 እድለኛ ቁጥሮችን ይምረጡ — በየ60 ሰከንዱ አዲስ እጣ!\n' +
+        '🏆 እስከ <b>10,000x</b> የሚደርስ ታላቅ የማባዣ ሽልማት\n' +
+        '⚡ ፈጣን ገቢ እና ወጪ በቴሌብር፣ ሲቢኢ እና ኤም-ፔሳ\n\n' +
+        '<i>Pick 1–10 lucky numbers &amp; win up to 10,000x every 60 seconds!</i> 👇',
+      btn: '🎱 Play Fast Keno Now'
+    },
+    {
+      id: 'keno_10spot',
+      mode: 'keno' as const,
+      icon: '💎',
+      name: '10,000x Keno Jackpot',
+      sub: 'High-Roller Spotlight · ?startapp=keno',
+      title: '💎 10,000x Fast Keno Jackpot Spotlight!',
+      banner: '/assets/images/fast-keno-hero-exact.png',
+      caption:
+        '💎 <b>10,000x የፈጣን ኬኖ ጃክፖት!</b> 🎱🔥\n\n' +
+        '💰 10 ብር ብቻ መድበው እስከ <b>100,000 ETB</b> ድረስ ያሸንፉ!\n' +
+        '🔐 100% ፍትሃዊ SHA-256 Provably Fair RNG\n' +
+        '⚡ ቅጽበታዊ የአሸናፊነት ክፍያ ወደ ዋሌትዎ\n\n' +
+        'ቁጥሮችዎን አሁኑኑ ይምረጡ! 👇',
+      btn: '💎 Claim 10,000x Keno Shot'
+    },
+    {
+      id: 'aviator_crash_launch',
+      mode: 'aviator' as const,
+      icon: '✈️',
+      name: 'Aviator Crash Arena',
+      sub: 'Live Multiplier · ?startapp=aviator',
+      title: '✈️ LOMI AVIATOR — Live Crash Multiplier Arena!',
+      banner: '/assets/images/aviator.png',
+      caption:
+        '✈️ <b>ሎሚ አቪዬተር — ቀጥታ የበረራ ጨዋታ!</b> 🚀🔥\n\n' +
+        '📈 ከ1 ETB ጀምረው ሁለት ውርርዶችን በአንድ ጊዜ ያስይዙ — <b>አውሮፕላኑ ሳይበር Cash Out ያድርጉ!</b>\n' +
+        '🤖 Auto-Bet እና Auto-Cashout አገልግሎት ዝግጁ ነው\n' +
+        '⚡ ፈጣን ገቢ እና ወጪ በቴሌብር፣ ሲቢኢ እና ኤም-ፔሳ\n\n' +
+        '<i>Watch the curve rise &amp; cash out live at 2x, 10x, 100x+!</i> 👇',
+      btn: '✈️ Fly Aviator Now'
+    },
+    {
+      id: 'aviator_100x_flight',
+      mode: 'aviator' as const,
+      icon: '🚀',
+      name: '100x+ High-Flight VIP',
+      sub: 'Dual Slot Cashout · ?startapp=aviator',
+      title: '🚀 High-Altitude 100x+ Aviator Flight Drops!',
+      banner: '/assets/images/aviator.png',
+      caption:
+        '🚀 <b>100x+ የአቪዬተር ልዩ በረራዎች ተጀምረዋል!</b> ✈️💎\n\n' +
+        '🎯 በድርብ ቦታ (Slot 1 &amp; Slot 2) በአንድ በረራ ሁለት ጊዜ ያሸንፉ\n' +
+        '🔐 100% ፍትሃዊ SHA-256 Provably Fair Crash Algorithm\n' +
+        '💸 ቅጽበታዊ ክፍያ ወደ ዋሌትዎ ያለምንም መዘግየት\n\n' +
+        'አሁኑኑ ይሳፈሩ እና ትልቅ ያሸንፉ! 👇',
+      btn: '🚀 Board Next Flight'
+    },
+    {
+      id: 'dual_vip',
+      mode: 'dual' as const,
+      icon: '👑',
+      name: 'All-Games VIP Arena',
+      sub: 'Bingo + Keno + Aviator Promo',
+      title: '👑 Lomi VIP Casino: Bingo, Fast Keno & Aviator Live!',
+      banner: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80',
+      caption:
+        '👑 <b>ሎሚ VIP ካዚኖ — ቢንጎ፣ ፈጣን ኬኖ እና አቪዬተር በአንድ ላይ!</b> 🍋🎱✈️\n\n' +
+        '🎲 <b>Live Bingo:</b> 10, 20, 50 &amp; 100 ETB ክፍሎች በቀጥታ\n' +
+        '🎱 <b>Fast Keno:</b> በየ60 ሰከንዱ እስከ <b>10,000x</b> ሽልማት\n' +
+        '✈️ <b>Aviator Crash:</b> በየሰከንዱ የሚያድግ የቀጥታ ማባዣ\n' +
+        `🎁 አዲስ ተጫዋቾች <b>${registerBonus} ETB ነፃ ቦነስ</b> ያገኛሉ!\n\n` +
+        'ዛሬውኑ ይቀላቀሉ እና ያሸንፉ! 👇',
+      btn: '👑 Enter Lomi VIP Arena'
     }
   ];
 
-  // Resilient API Fetch Helper with live backend fallback
-  const apiFetch = async (endpoint: string, init?: RequestInit): Promise<Response> => {
+  const apiFetch = useCallback(async (endpoint: string, init?: RequestInit): Promise<Response> => {
+    const adminHeaders = await getAdminAuthHeader();
+    const headers = {
+      ...adminHeaders,
+      ...(init?.headers || {})
+    };
+    const options: RequestInit = { ...init, headers };
+
     try {
-      const res = await fetch(`${getApiBase()}${endpoint}`, init);
+      const res = await fetch(`${getApiBase()}${endpoint}`, options);
       if (res.ok || res.status !== 404) {
         return res;
       }
-    } catch (e) {}
+    } catch {}
 
-    return fetch(`${LIVE_BACKEND_ORIGIN}/api${endpoint}`, init);
-  };
+    return fetch(`${LIVE_BACKEND_ORIGIN}/api${endpoint}`, options);
+  }, []);
 
-  // Load Status, Broadcast History, and Active In-Bot Promotion
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [statusRes, historyRes, profileRes, promoRes] = await Promise.all([
+      const [statusRes, historyRes, promoRes, profileRes, webhookRes] = await Promise.all([
         apiFetch('/admin/telegram/status'),
         apiFetch('/admin/telegram/broadcasts'),
+        apiFetch('/admin/telegram/active-promo'),
         apiFetch('/admin/telegram/bot-profile'),
-        apiFetch('/admin/telegram/active-promo')
+        apiFetch('/admin/telegram/webhook-info')
       ]);
 
       if (statusRes.ok) {
         const sData = await statusRes.json();
         if (sData.success) {
           setStatus(sData);
-          setWebAppUrl(sData.config?.webAppUrl || window.location.origin);
-          setChannelId(sData.config?.channelId || '');
-          setAutoPostWins(sData.config?.autoPostMegaWins ?? true);
-          setWinThreshold(sData.config?.megaWinThreshold || 300);
-          if (!targetChatId && sData.config?.channelId) {
-            setTargetChatId(sData.config.channelId);
+          if (sData.config?.channelId) {
+            setChannelInput(sData.config.channelId);
           }
-          const defaultUrl = sData.bot?.username ? `https://t.me/${sData.bot.username}/play` : (sData.config?.webAppUrl || window.location.origin);
-          if (!adButtonUrl) {
-            setAdButtonUrl(defaultUrl);
+          if (sData.config?.webAppUrl) {
+            setWebAppUrlInput(sData.config.webAppUrl);
           }
-          handleVerifyChannel(sData.config?.channelId || '@lomibingo_official');
+          setAutoPostMegaWins(Boolean(sData.config?.autoPostMegaWins));
+          setMegaWinThreshold(String(sData.config?.megaWinThreshold ?? 500));
+          setAutoPostKenoWins(Boolean(sData.config?.autoPostKenoWins));
+          setKenoWinThreshold(String(sData.config?.kenoWinThreshold ?? 500));
+          setAutoPostAviatorWins(Boolean(sData.config?.autoPostAviatorWins));
+          setAviatorWinThreshold(String(sData.config?.aviatorWinThreshold ?? 500));
+          if (sData.bot?.username) {
+            setBtnUrl(`https://t.me/${sData.bot.username}/play`);
+          }
         }
       }
 
@@ -250,190 +320,176 @@ export const TelegramBotDesk: React.FC = () => {
         }
       }
 
-      if (profileRes.ok) {
-        const pData = await profileRes.json();
-        if (pData.success) {
-          if (pData.description) setBotDescription(pData.description);
-          if (pData.shortDescription) setBotShortDescription(pData.shortDescription);
-          if (pData.welcomeText) setBotWelcomeText(pData.welcomeText);
-          if (pData.welcomePhoto) setBotWelcomePhoto(pData.welcomePhoto);
-        }
-      }
-
       if (promoRes.ok) {
         const prData = await promoRes.json();
         if (prData.success && prData.promo) {
           setActivePromo(prData.promo);
         }
       }
+
+      if (profileRes.ok) {
+        const pData = await profileRes.json();
+        if (pData.success && pData.welcomeText) {
+          setWelcomeGreeting(pData.welcomeText);
+        }
+      }
+
+      if (webhookRes.ok) {
+        const wData = await webhookRes.json();
+        if (wData.result?.url) {
+          setWebhookUrlStatus(wData.result.url);
+        }
+      }
     } catch (e) {
-      console.error('Failed to load telegram status:', e);
-      showToast('⚠️ Failed to load Telegram Bot metrics');
+      console.warn('Telegram desk data load notice:', e);
     } finally {
       setLoading(false);
     }
-  };
+  }, [apiFetch]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    void loadData();
+  }, [loadData]);
 
-  // Helper to normalize channel handles or full URLs (e.g. https://t.me/lomibingo_official -> @lomibingo_official)
-  const cleanChannelInput = (val: string): string => {
-    let c = val.trim();
-    if (c.includes('t.me/')) {
-      c = c.replace(/^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\//i, '');
-      c = c.split('/')[0].split('?')[0];
-      return `@${c.replace(/^@+/, '')}`;
-    }
-    return val;
+  const insertFormat = (tag: 'b' | 'i') => {
+    const ta = document.getElementById('tf_cap') as HTMLTextAreaElement | null;
+    if (!ta) return;
+    const s = ta.selectionStart;
+    const en = ta.selectionEnd;
+    const val = ta.value;
+    const selected = val.substring(s, en) || (tag === 'b' ? 'bold text' : 'italic text');
+    const nextVal = val.slice(0, s) + `<${tag}>` + selected + `</${tag}>` + val.slice(en);
+    setCaption(nextVal);
+    setTimeout(() => {
+      ta.focus();
+      ta.setSelectionRange(s + tag.length + 2, en + tag.length + 2);
+    }, 0);
   };
 
-  // Check channel posting access and administrator status
-  const handleVerifyChannel = async (customChannel?: string) => {
-    const ch = cleanChannelInput(customChannel || targetChatId || channelId || '@lomibingo_official');
-    if (!ch) return;
-    setChannelHealth({ loading: true, ok: false, canPost: false, channel: ch });
+  const formatPreviewHtml = (text: string) => {
+    const escaped = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    return escaped
+      .replace(/&lt;(\/?)(b|i)&gt;/g, '<$1$2>')
+      .replace(/\n/g, '<br/>');
+  };
+
+  const handleApplyTemplate = (tpl: any) => {
+    setCampaignTitle(tpl.title);
+    setCaption(tpl.caption);
+    setBannerUrl(tpl.banner);
+    setBtnText(tpl.btn);
+    const botUsernameClean = (status?.bot?.username || 'LomiBingobot').replace(/^@/, '');
+    setBtnUrl(
+      tpl.mode === 'keno'
+        ? `https://t.me/${botUsernameClean}/play?startapp=keno`
+        : tpl.mode === 'aviator'
+          ? `https://t.me/${botUsernameClean}/play?startapp=aviator`
+          : `https://t.me/${botUsernameClean}/play`
+    );
+    showToast(`✨ Loaded template: ${tpl.name}`);
+  };
+
+  const handlePostAviatorSpotlight = async () => {
+    setIsPostingAviatorSpotlight(true);
+    try {
+      const targetType = targetDest === 'channel' ? 'channel' : targetDest === 'test' ? 'test' : 'all_users';
+      const targetId = targetDest === 'channel' ? channelInput.trim() : undefined;
+      const res = await apiFetch('/admin/telegram/aviator-spotlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetType, targetId, pinMessage: false })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`✈️ ${data.message || 'Live Aviator Spotlight posted!'}`);
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || data.message || 'Failed to post Aviator spotlight'}`);
+      }
+    } catch {
+      showToast('❌ Network error posting Aviator spotlight');
+    } finally {
+      setIsPostingAviatorSpotlight(false);
+    }
+  };
+
+  const handlePostKenoSpotlight = async () => {
+    setIsPostingKenoSpotlight(true);
+    try {
+      const targetType = targetDest === 'channel' ? 'channel' : targetDest === 'test' ? 'test' : 'all_users';
+      const targetId = targetDest === 'channel' ? channelInput.trim() : undefined;
+      const res = await apiFetch('/admin/telegram/keno-spotlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetType, targetId, pinMessage: false })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`🎱 ${data.message || 'Live Keno VIP Spotlight posted!'}`);
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || data.message || 'Failed to post Keno spotlight'}`);
+      }
+    } catch {
+      showToast('❌ Network error posting Keno spotlight');
+    } finally {
+      setIsPostingKenoSpotlight(false);
+    }
+  };
+
+  const handleTestChannel = async () => {
+    const ch = channelInput.trim();
+    if (!ch) {
+      showToast('⚠️ Please enter a channel username');
+      return;
+    }
+    setIsTestingChannel(true);
     try {
       const res = await apiFetch(`/admin/telegram/channel-health?channel=${encodeURIComponent(ch)}`);
-      if (res.ok) {
-        const data = await res.json();
-        setChannelHealth({ ...data, loading: false });
+      const data = await res.json();
+      setChannelStatusNote(data.description || '');
+      if (res.ok && data.ok && data.canPost) {
+        setChannelVerified(true);
+        showToast(`✓ Bot is an administrator in ${ch} and can post messages.`);
+      } else {
+        setChannelVerified(false);
+        showToast(`⚠️ ${data.description || `Bot cannot post to ${ch}. Check admin permissions.`}`);
       }
     } catch {
-      setChannelHealth({ loading: false, ok: false, canPost: false, channel: ch, description: 'Network verification error' });
-    }
-  };
-
-  // Quick Apply In-Bot Promo Preset
-  const handleApplyPreset = (preset: typeof PROMO_PRESETS[0]) => {
-    setAdTitle(preset.title);
-    setAdText(preset.text);
-    setAdPhoto(preset.photo);
-    setAdButtonText(preset.buttonText);
-    const botUser = status?.bot?.username || 'LomiBingobot';
-    setAdButtonUrl(`https://t.me/${botUser}/play`);
-    setTargetType('all_users');
-    showToast(`✨ Loaded preset: ${preset.name}`);
-  };
-
-  // Save or Update Active In-Bot Promotion (Optionally broadcast immediately)
-  const handleSaveActivePromo = async (broadcastImmediately: boolean = false) => {
-    if (!adTitle || !adText) {
-      showToast('⚠️ Promotion title and message text are required');
-      return;
-    }
-
-    setIsSavingPromo(true);
-    try {
-      const res = await apiFetch('/admin/telegram/active-promo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: adTitle,
-          messageText: adText,
-          photoUrl: adPhoto.trim(),
-          buttonText: adButtonText.trim(),
-          buttonUrl: adButtonUrl.trim() || `https://t.me/${status?.bot?.username || 'LomiBingobot'}/play`,
-          broadcastNow: broadcastImmediately,
-          crossPostChannel: crossPostChannel && targetType === 'all_users'
-        })
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        showToast(`🎉 ${data.message}`);
-        const reloadPromo = await apiFetch('/admin/telegram/active-promo');
-        if (reloadPromo.ok) {
-          const rData = await reloadPromo.json();
-          if (rData.promo) setActivePromo(rData.promo);
-        }
-        if (broadcastImmediately) {
-          loadData();
-        }
-      } else {
-        showToast(`❌ ${data.error || 'Failed to save promotion'}`);
-      }
-    } catch {
-      showToast('❌ Network error saving promotion');
+      setChannelVerified(false);
+      showToast('❌ Network error verifying channel');
     } finally {
-      setIsSavingPromo(false);
+      setIsTestingChannel(false);
     }
   };
 
-  // Load Current Active Promo into Editor
-  const handleLoadActivePromoIntoComposer = () => {
-    if (!activePromo) return;
-    setAdTitle(activePromo.title);
-    setAdText(activePromo.messageText);
-    setAdPhoto(activePromo.photoUrl);
-    setAdButtonText(activePromo.buttonText);
-    setAdButtonUrl(activePromo.buttonUrl);
-    setTargetType('all_users');
-    showToast('📋 Active in-bot promotion loaded into editor!');
-  };
-
-  // Save Configuration
-  const handleSaveConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingConfig(true);
-    try {
-      const res = await apiFetch('/admin/telegram/configure', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: botToken || undefined,
-          webAppUrl: webAppUrl.trim(),
-          channelId: channelId.trim(),
-          autoPostMegaWins: autoPostWins,
-          megaWinThreshold: Number(winThreshold)
-        })
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        showToast('✅ Telegram Bot configuration saved!');
-        setBotToken('');
-        loadData();
-      } else {
-        showToast(`❌ ${data.error || 'Failed to save configuration'}`);
-      }
-    } catch (err: any) {
-      showToast('❌ Network error saving configuration');
-    } finally {
-      setIsSavingConfig(false);
-    }
-  };
-
-  // Configure Mini App Menu Button in Bot
   const handleSetMenuButton = async () => {
-    if (!webAppUrl) {
-      showToast('⚠️ Web App URL is required');
-      return;
-    }
-    setIsSettingMenu(true);
+    setIsUpdatingMenu(true);
     try {
+      const url = webAppUrlInput.trim() || status?.config?.webAppUrl || window.location.origin;
       const res = await apiFetch('/admin/telegram/set-menu-button', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ webAppUrl: webAppUrl.trim() })
+        body: JSON.stringify({ webAppUrl: url, buttonType: 'web_app' })
       });
       const data = await res.json();
       if (data.success) {
-        showToast('🎉 Persistent "Play Bingo" Menu Button linked to bot!');
+        showToast('🎉 Mini App "Play Lomi" menu button synced!');
       } else {
         showToast(`❌ ${data.error || 'Failed to update menu button'}`);
       }
     } catch {
-      showToast('❌ Error updating Telegram menu button');
+      showToast('❌ Error updating menu button');
     } finally {
-      setIsSettingMenu(false);
+      setIsUpdatingMenu(false);
     }
   };
 
-  // Sync Bot Commands Menu on Telegram (/play, /start, /bonus, /help)
-  const handleSetCommands = async () => {
-    setIsSettingCommands(true);
+  const handleSyncCommands = async () => {
+    setIsSyncingCommands(true);
     try {
       const res = await apiFetch('/admin/telegram/set-commands', {
         method: 'POST',
@@ -442,1736 +498,1051 @@ export const TelegramBotDesk: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        showToast('🎉 Telegram [/] Commands Menu updated (/play, /start, /bonus, /help)!');
+        showToast('🎉 Telegram commands (/play, /start, /promo, /help) synced!');
       } else {
-        showToast(`❌ ${data.error || 'Failed to update commands menu'}`);
+        showToast(`❌ ${data.error || 'Failed to sync commands'}`);
       }
     } catch {
-      showToast('❌ Failed to update commands menu');
+      showToast('❌ Failed to sync commands');
     } finally {
-      setIsSettingCommands(false);
+      setIsSyncingCommands(false);
     }
   };
 
-  // Save Bot Description and Bio on Telegram
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingProfile(true);
-    try {
-      const res = await apiFetch('/admin/telegram/update-profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          description: botDescription,
-          shortDescription: botShortDescription
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('🎉 Bot description and bio updated on Telegram!');
-      } else {
-        showToast(`❌ ${data.error || 'Failed to update profile'}`);
-      }
-    } catch {
-      showToast('❌ Failed to update bot profile');
-    } finally {
-      setIsSavingProfile(false);
+  const handleSaveGreeting = async () => {
+    if (!welcomeGreeting.trim()) {
+      showToast('⚠️ Welcome greeting cannot be empty');
+      return;
     }
-  };
-
-  // Save Bot /start Welcome Message
-  const handleSaveWelcome = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingWelcome(true);
+    setIsSavingGreeting(true);
     try {
       const res = await apiFetch('/admin/telegram/welcome-message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          welcomeText: botWelcomeText,
-          welcomePhoto: botWelcomePhoto
-        })
+        body: JSON.stringify({ welcomeText: welcomeGreeting.trim() })
       });
       const data = await res.json();
       if (data.success) {
         showToast('🎉 Bot /start welcome greeting saved!');
       } else {
-        showToast(`❌ ${data.error || 'Failed to save welcome message'}`);
+        showToast(`❌ ${data.error || 'Failed to save welcome greeting'}`);
       }
     } catch {
-      showToast('❌ Failed to save welcome message');
+      showToast('❌ Error saving welcome greeting');
     } finally {
-      setIsSavingWelcome(false);
+      setIsSavingGreeting(false);
     }
   };
 
-  // 1-Click Load Welcome Card into Campaign Composer
-  const handleLoadWelcomeIntoComposer = () => {
-    setTargetType('all_users');
-    setAdTitle('Welcome & 10 ETB Gift Announcement 🍋🎁');
-    setAdText(botWelcomeText);
-    if (botWelcomePhoto) setAdPhoto(botWelcomePhoto);
-    setAdButtonText('🎮 Play Bingo Now & Get 10 ETB');
-    if (status?.bot?.username) {
-      setAdButtonUrl(`https://t.me/${status.bot.username}/play`);
+  const handleSaveActivePromo = async () => {
+    if (!campaignTitle.trim() || !caption.trim()) {
+      showToast('⚠️ Title and caption are required for /promo');
+      return;
     }
-    showToast('📋 Welcome card loaded into campaign composer!');
-    window.scrollTo({ top: 350, behavior: 'smooth' });
-  };
-
-  // Dispatch Broadcast Campaign
-  const handleDispatchBroadcast = async () => {
-    setShowConfirmModal(false);
-    setIsBroadcasting(true);
-    setBroadcastFeedback(null);
-
+    setIsSavingPromo(true);
     try {
+      const res = await apiFetch('/admin/telegram/active-promo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: campaignTitle.trim(),
+          messageText: caption.trim(),
+          photoUrl: bannerUrl.trim(),
+          buttonText: btnText.trim() || '🎮 Play Lomi Bingo',
+          buttonUrl: btnUrl.trim()
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('✓ Saved as active /promo offer inside the bot!');
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || 'Failed to save active promo'}`);
+      }
+    } catch {
+      showToast('❌ Error saving /promo offer');
+    } finally {
+      setIsSavingPromo(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (!caption.trim()) {
+      showToast('⚠️ Please write a caption before publishing');
+      return;
+    }
+
+    setIsPublishing(true);
+    try {
+      const targetType = targetDest === 'channel' ? 'channel' : targetDest === 'test' ? 'test' : 'all_users';
+      const targetId = targetDest === 'channel' ? channelInput.trim() : undefined;
+
+      const rawBanner = bannerUrl.trim();
+      const resolvedPhoto = rawBanner
+        ? rawBanner.startsWith('/')
+          ? `${(webAppUrlInput.trim() || window.location.origin).replace(/\/$/, '')}${rawBanner}`
+          : rawBanner
+        : undefined;
+
       const res = await apiFetch('/admin/telegram/broadcast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: adTitle,
-          messageText: adText,
-          photoUrl: adPhoto.trim() || undefined,
-          buttonText: adButtonText.trim() || undefined,
-          buttonUrl: adButtonUrl.trim() || webAppUrl.trim() || undefined,
+          title: campaignTitle.trim() || 'Lomi Bingo Promotion',
+          messageText: caption.trim(),
+          photoUrl: resolvedPhoto,
+          buttonText: btnText.trim() || '🎮 Play Lomi Bingo',
+          buttonUrl: btnUrl.trim() || undefined,
           targetType,
-          targetId: targetType === 'channel' ? cleanChannelInput(targetChatId || channelId || '@lomibingo_official') : (targetType === 'test' ? targetChatId : undefined),
-          crossPostChannel: crossPostChannel && targetType === 'all_users',
-          pinMessage: pinMessage && (targetType === 'channel' || crossPostChannel)
+          targetId,
+          pinMessage: pinPost && targetDest === 'channel'
         })
       });
 
       const data = await res.json();
       if (data.success) {
-        showToast(`🚀 ${data.message}`);
-        setBroadcastFeedback({ type: 'success', message: data.message });
-        loadData();
+        showToast(`🚀 ${data.message || 'Published successfully!'}`);
+        void loadData();
       } else {
-        const errorMsg = data.error || data.message || 'Broadcast failed';
-        showToast(`❌ ${errorMsg}`);
-        setBroadcastFeedback({ type: 'error', message: errorMsg });
+        showToast(`❌ ${data.error || data.message || 'Broadcast failed'}`);
       }
-    } catch (e: any) {
-      const netErr = 'Broadcast network request failed. Please verify connection.';
-      showToast(`❌ ${netErr}`);
-      setBroadcastFeedback({ type: 'error', message: netErr });
+    } catch {
+      showToast('❌ Network error dispatching broadcast');
     } finally {
-      setIsBroadcasting(false);
+      setIsPublishing(false);
     }
   };
 
+  const handleSaveConfig = async () => {
+    setIsSavingConfig(true);
+    try {
+      const thresholdNum = Number(megaWinThreshold);
+      const kenoThresholdNum = Number(kenoWinThreshold);
+      const aviatorThresholdNum = Number(aviatorWinThreshold);
+      const res = await apiFetch('/admin/telegram/configure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webAppUrl: webAppUrlInput.trim(),
+          channelId: channelInput.trim(),
+          autoPostMegaWins,
+          megaWinThreshold: Number.isFinite(thresholdNum) && thresholdNum > 0 ? thresholdNum : 500,
+          autoPostKenoWins,
+          kenoWinThreshold: Number.isFinite(kenoThresholdNum) && kenoThresholdNum > 0 ? kenoThresholdNum : 500,
+          autoPostAviatorWins,
+          aviatorWinThreshold: Number.isFinite(aviatorThresholdNum) && aviatorThresholdNum > 0 ? aviatorThresholdNum : 500
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('✓ Bot & channel settings saved cleanly');
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || 'Failed to save configuration'}`);
+      }
+    } catch {
+      showToast('❌ Network error saving configuration');
+    } finally {
+      setIsSavingConfig(false);
+    }
+  };
+
+  const handleSyncWebhook = async () => {
+    setIsSyncingWebhook(true);
+    try {
+      const res = await apiFetch('/admin/telegram/set-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`✓ ${data.message || 'Telegram webhook synchronized'}`);
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || 'Failed to sync webhook'}`);
+      }
+    } catch {
+      showToast('❌ Error synchronizing webhook');
+    } finally {
+      setIsSyncingWebhook(false);
+    }
+  };
+
+  const botSubscribers = status?.metrics?.activeBotSubscribers ?? 0;
+  const totalTgUsers = status?.metrics?.totalTelegramUsers ?? 0;
+  const campaignsSentCount = broadcasts.length;
+  const botName = status?.bot?.first_name || 'Lomi Bingo';
+  const botUsername = status?.bot?.username ? `@${status.bot.username}` : '@LomiBingobot';
+  const isOnline = Boolean(status?.isConnected);
+
   return (
-    <div className="telegram-bot-desk-container" style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-      
-      {/* 1. Header Overview KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        
-        {/* Card 1: Bot Connection Status */}
-        <div style={{ background: '#ffffff', borderRadius: '16px', padding: '20px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Bot Status</span>
-            <span style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 700,
-              background: loading ? '#fef3c7' : (status?.isConnected ? '#dcfce7' : '#fee2e2'),
-              color: loading ? '#b45309' : (status?.isConnected ? '#166534' : '#991b1b')
-            }}>
-              <span style={{
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                background: loading ? '#f59e0b' : (status?.isConnected ? '#22c55e' : '#ef4444')
-              }}></span>
-              {loading ? 'CHECKING BOT...' : (status?.isConnected ? 'ONLINE & LINKED' : 'NOT CONNECTED')}
+    <div className="enqu-desk-shell">
+      <EnquDeskHeader
+        title="Telegram Bot & Ads"
+        subtitle="Broadcast studio, live preview simulator, /start greeting & channel health"
+        badge={loading ? 'Syncing...' : isOnline ? `${botUsername} Online` : 'Offline'}
+      />
+
+      <div className="tgp">
+        {/* 1. Top 4 Metric Cards */}
+        <div className="tg-stat-grid">
+          <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <span
+              className="tg-logo"
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '16px',
+                background: '#1679ad',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0
+              }}
+            >
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 4L3 11l6 2 2 6 3-4 4 3z" />
+              </svg>
             </span>
-          </div>
-          <div style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
-            {status?.bot?.first_name || (loading ? 'Loading Bot...' : 'Betika / Lomi Bingo Bot')}
-          </div>
-          <div style={{ fontSize: '13px', color: '#0284c7', fontWeight: 600 }}>
-            {status?.bot?.username ? `@${status.bot.username}` : (loading ? 'Connecting to Telegram...' : 'Configure bot token below')}
-          </div>
-        </div>
-
-        {/* Card 2: Registered Telegram Players */}
-        <div style={{ background: '#ffffff', borderRadius: '16px', padding: '20px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Telegram Players</span>
-            <i className="fa-solid fa-users" style={{ color: '#3b82f6', fontSize: '18px' }}></i>
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
-            {status?.metrics?.totalTelegramUsers || 0}
-          </div>
-          <div style={{ fontSize: '13px', color: '#16a34a', fontWeight: 600 }}>
-            {status?.metrics?.activeBotSubscribers || 0} active bot subscribers
-          </div>
-        </div>
-
-        {/* Card 3: Total Broadcast Campaigns */}
-        <div style={{ background: '#ffffff', borderRadius: '16px', padding: '20px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Campaigns Sent</span>
-            <i className="fa-solid fa-bullhorn" style={{ color: '#eab308', fontSize: '18px' }}></i>
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
-            {status?.metrics?.totalBroadcasts || broadcasts.length}
-          </div>
-          <div style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>
-            Channel posts & direct promotions
-          </div>
-        </div>
-
-        {/* Card 4: Quick Menu Button Action */}
-        <div style={{ background: 'linear-gradient(135deg, #0284c7, #0369a1)', borderRadius: '16px', padding: '20px', color: '#ffffff', boxShadow: '0 6px 16px rgba(2, 132, 199, 0.25)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 600, opacity: 0.9, marginBottom: '6px' }}>Telegram Mini App Menu Button</div>
-            <div style={{ fontSize: '15px', fontWeight: 700, marginBottom: '8px' }}>Persistent "🎮 Play Bingo" Button</div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <button
-              type="button"
-              onClick={handleSetMenuButton}
-              disabled={isSettingMenu || !status?.config?.hasToken}
-              style={{
-                background: '#ffffff',
-                color: '#0369a1',
-                border: 'none',
-                borderRadius: '10px',
-                padding: '8px 14px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: isSettingMenu || !status?.config?.hasToken ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
-              }}
-            >
-              <i className={`fa-solid ${isSettingMenu ? 'fa-circle-notch fa-spin' : 'fa-link'}`}></i>
-              {isSettingMenu ? 'Updating Menu...' : 'Attach / Update Bot Menu Button'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSetCommands}
-              disabled={isSettingCommands || !status?.config?.hasToken}
-              style={{
-                background: 'rgba(255, 255, 255, 0.15)',
-                color: '#ffffff',
-                border: '1px solid rgba(255, 255, 255, 0.3)',
-                borderRadius: '10px',
-                padding: '8px 14px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: isSettingCommands || !status?.config?.hasToken ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px'
-              }}
-            >
-              <i className={`fa-solid ${isSettingCommands ? 'fa-circle-notch fa-spin' : 'fa-bars'}`}></i>
-              {isSettingCommands ? 'Syncing...' : 'Sync [/] Commands Menu'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Section Navigation Tabs */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        background: '#ffffff',
-        padding: '8px',
-        borderRadius: '16px',
-        border: '1.5px solid #e2e8f0',
-        marginBottom: '24px',
-        overflowX: 'auto',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.02)'
-      }}>
-        <button
-          type="button"
-          onClick={() => { setActiveSection('in_bot_promo'); setTargetType('all_users'); }}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '12px',
-            border: 'none',
-            background: activeSection === 'in_bot_promo' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'transparent',
-            color: activeSection === 'in_bot_promo' ? '#ffffff' : '#475569',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            boxShadow: activeSection === 'in_bot_promo' ? '0 4px 12px rgba(2, 132, 199, 0.25)' : 'none',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <i className="fa-solid fa-robot"></i>
-          <span>🤖 In-Bot Promotional Ads</span>
-          <span style={{
-            background: activeSection === 'in_bot_promo' ? 'rgba(255,255,255,0.25)' : '#e0f2fe',
-            color: activeSection === 'in_bot_promo' ? '#ffffff' : '#0369a1',
-            padding: '2px 8px',
-            borderRadius: '12px',
-            fontSize: '11px',
-            fontWeight: 800
-          }}>
-            {status?.metrics?.activeBotSubscribers || status?.metrics?.totalTelegramUsers || 0}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => { setActiveSection('channel'); setTargetType('channel'); }}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '12px',
-            border: 'none',
-            background: activeSection === 'channel' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'transparent',
-            color: activeSection === 'channel' ? '#ffffff' : '#475569',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            boxShadow: activeSection === 'channel' ? '0 4px 12px rgba(2, 132, 199, 0.25)' : 'none',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <i className="fa-solid fa-bullhorn"></i>
-          <span>📢 Channel Broadcaster ({channelId || '@lomibingo_official'})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection('profile')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '12px',
-            border: 'none',
-            background: activeSection === 'profile' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'transparent',
-            color: activeSection === 'profile' ? '#ffffff' : '#475569',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            boxShadow: activeSection === 'profile' ? '0 4px 12px rgba(2, 132, 199, 0.25)' : 'none',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <i className="fa-solid fa-hand-sparkles"></i>
-          <span>👋 Bot Greeting & /start</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection('config')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '12px',
-            border: 'none',
-            background: activeSection === 'config' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'transparent',
-            color: activeSection === 'config' ? '#ffffff' : '#475569',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            boxShadow: activeSection === 'config' ? '0 4px 12px rgba(2, 132, 199, 0.25)' : 'none',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <i className="fa-solid fa-gear"></i>
-          <span>⚙️ Configuration</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection('history')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '12px',
-            border: 'none',
-            background: activeSection === 'history' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'transparent',
-            color: activeSection === 'history' ? '#ffffff' : '#475569',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            boxShadow: activeSection === 'history' ? '0 4px 12px rgba(2, 132, 199, 0.25)' : 'none',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <i className="fa-solid fa-clock-rotate-left"></i>
-          <span>📊 History ({broadcasts.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection('all')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '12px',
-            border: 'none',
-            background: activeSection === 'all' ? 'linear-gradient(135deg, #0284c7, #0369a1)' : 'transparent',
-            color: activeSection === 'all' ? '#ffffff' : '#475569',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            boxShadow: activeSection === 'all' ? '0 4px 12px rgba(2, 132, 199, 0.25)' : 'none',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <i className="fa-solid fa-table-cells-large"></i>
-          <span>🌐 View All</span>
-        </button>
-      </div>
-
-      {/* 2.5. Active In-Bot Promotion Status Card (Visible when in In-Bot section) */}
-      {(activeSection === 'in_bot_promo' || activeSection === 'all') && (
-        <div style={{
-          background: 'linear-gradient(135deg, #f0fdf4, #ecfdf5)',
-          border: '1.5px solid #bbf7d0',
-          borderRadius: '16px',
-          padding: '16px 20px',
-          marginBottom: '24px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          boxShadow: '0 4px 12px rgba(22, 163, 74, 0.05)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            {activePromo?.photoUrl ? (
-              <img
-                src={activePromo.photoUrl}
-                alt="Active In-Bot Promo"
-                style={{ width: '56px', height: '56px', borderRadius: '12px', objectFit: 'cover', border: '1.5px solid #86efac' }}
-                onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
-              />
-            ) : (
-              <div style={{ width: '56px', height: '56px', borderRadius: '12px', background: '#dcfce7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#16a34a', fontSize: '24px' }}>
-                🍋
-              </div>
-            )}
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 800, padding: '2px 8px', borderRadius: '10px', background: '#16a34a', color: '#ffffff' }}>
-                  ACTIVE IN BOT (/promo)
-                </span>
-                <span style={{ fontSize: '12px', color: '#64748b' }}>
-                  {activePromo?.updatedAt ? `Updated ${new Date(activePromo.updatedAt).toLocaleDateString()}` : 'Live Default Offer'}
-                </span>
-              </div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>
-                {activePromo?.title || 'Weekend 10,000 ETB Mega Pot Tournament! 🍋🏆'}
-              </div>
-              <div style={{ fontSize: '12px', color: '#0369a1', marginTop: '2px' }}>
-                CTA Button: <strong>{activePromo?.buttonText || '🎮 Play Bingo Now & Get 10 ETB'}</strong>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button
-              type="button"
-              onClick={handleLoadActivePromoIntoComposer}
-              style={{
-                padding: '9px 16px',
-                borderRadius: '10px',
-                background: '#ffffff',
-                border: '1.5px solid #86efac',
-                color: '#166534',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.03)'
-              }}
-            >
-              <i className="fa-solid fa-pen-to-square"></i>
-              Load into Editor
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 2.6. Curated 1-Click High-Converting Promotional Presets */}
-      {(activeSection === 'in_bot_promo' || activeSection === 'all') && (
-        <div style={{ marginBottom: '24px' }}>
-          <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <i className="fa-solid fa-wand-magic-sparkles" style={{ color: '#0284c7' }}></i>
-            Instant Promotional Templates (Click to Load Amharic & English Copy)
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-            {PROMO_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => handleApplyPreset(preset)}
-                style={{
-                  background: '#ffffff',
-                  border: '1.5px solid #e2e8f0',
-                  borderRadius: '14px',
-                  padding: '14px',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.02)'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{
-                    fontSize: '11px',
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div
+                  style={{
+                    fontSize: '17px',
                     fontWeight: 800,
+                    color: 'var(--ink)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }}
+                >
+                  {botName}
+                </div>
+                <span
+                  className="b ok"
+                  style={{
+                    fontSize: '11.5px',
                     padding: '2px 8px',
                     borderRadius: '8px',
-                    background: preset.badgeBg,
-                    color: preset.badgeColor
-                  }}>
-                    {preset.badge}
-                  </span>
-                  <i className={`fa-solid ${preset.icon}`} style={{ color: '#0284c7', fontSize: '14px' }}></i>
-                </div>
-                <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
-                  {preset.name}
-                </div>
-                <div style={{ fontSize: '11px', color: '#64748b', lineHeight: 1.4 }}>
-                  Includes flyer banner, Amharic copy & TMA play button.
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 3. Main Grid: Composer + Live Simulator (Visible in In-Bot and Channel tabs) */}
-      {(activeSection === 'in_bot_promo' || activeSection === 'channel' || activeSection === 'all') && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(360px, 1fr)', gap: '24px', marginBottom: '32px' }}>
-          
-          {/* Left Column: Ad / Campaign Composer Form */}
-          <div style={{ background: '#ffffff', borderRadius: '20px', padding: '24px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1.5px solid #f1f5f9', paddingBottom: '16px', marginBottom: '20px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <i className={`fa-solid ${activeSection === 'in_bot_promo' ? 'fa-robot' : 'fa-paper-plane'}`} style={{ color: '#0284c7' }}></i>
-                  {activeSection === 'in_bot_promo' ? 'In-Bot Promotional Ad Composer' : 'Compose Ad & Broadcast Campaign'}
-                </h3>
-                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
-                  {activeSection === 'in_bot_promo'
-                    ? 'Create promotional offers delivered directly inside @LomiBingobot and registered on the /promo menu.'
-                    : 'Create rich advertisements with banner images and direct "Play Now" Mini App buttons.'}
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              
-              {/* Target Audience Selector */}
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
-                  🎯 Target Audience Destination
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setTargetType('all_users')}
-                    style={{
-                      padding: '10px',
-                      borderRadius: '10px',
-                      border: targetType === 'all_users' ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                      background: targetType === 'all_users' ? '#f0f9ff' : '#ffffff',
-                      color: targetType === 'all_users' ? '#0369a1' : '#475569',
-                      fontWeight: 700,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <i className="fa-solid fa-robot"></i> Inside Bot (All Players)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setTargetType('channel')}
-                    style={{
-                      padding: '10px',
-                      borderRadius: '10px',
-                      border: targetType === 'channel' ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                      background: targetType === 'channel' ? '#f0f9ff' : '#ffffff',
-                      color: targetType === 'channel' ? '#0369a1' : '#475569',
-                      fontWeight: 700,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <i className="fa-solid fa-bullhorn"></i> Official Channel
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setTargetType('test')}
-                    style={{
-                      padding: '10px',
-                      borderRadius: '10px',
-                      border: targetType === 'test' ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                      background: targetType === 'test' ? '#f0f9ff' : '#ffffff',
-                      color: targetType === 'test' ? '#0369a1' : '#475569',
-                      fontWeight: 700,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <i className="fa-solid fa-flask"></i> Personal Test
-                  </button>
-                </div>
-              </div>
-
-              {/* Target ID / Channel Username */}
-              {targetType === 'channel' && (
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '8px' }}>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-                      Channel Username, Link, or Chat ID
-                    </label>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleVerifyChannel(targetChatId || channelId || '@lomibingo_official')}
-                        disabled={channelHealth?.loading}
-                        style={{
-                          background: '#f1f5f9',
-                          color: '#334155',
-                          border: '1px solid #cbd5e1',
-                          borderRadius: '6px',
-                          padding: '3px 8px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <i className={`fa-solid ${channelHealth?.loading ? 'fa-spinner fa-spin' : 'fa-bolt'}`} style={{ fontSize: '10px' }}></i>
-                        {channelHealth?.loading ? 'Testing...' : '⚡ Test Connection'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTargetChatId('@lomibingo_official');
-                          handleVerifyChannel('@lomibingo_official');
-                        }}
-                        style={{
-                          background: '#e0f2fe',
-                          color: '#0369a1',
-                          border: '1px solid #bae6fd',
-                          borderRadius: '6px',
-                          padding: '3px 8px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <i className="fa-solid fa-bullhorn" style={{ fontSize: '10px' }}></i> Set to @lomibingo_official
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="text"
-                    value={targetChatId}
-                    onChange={(e) => {
-                      const cleaned = cleanChannelInput(e.target.value);
-                      setTargetChatId(cleaned);
-                    }}
-                    onBlur={() => {
-                      if (targetChatId) handleVerifyChannel(targetChatId);
-                    }}
-                    placeholder={channelId || '@lomibingo_official'}
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      border: targetChatId && /^\d+$/.test(targetChatId.trim()) ? '1.5px solid #ef4444' : '1.5px solid #cbd5e1',
-                      fontSize: '14px',
-                      outline: 'none',
-                      boxSizing: 'border-box'
-                    }}
-                  />
-                  {/* Real-Time Channel Health Badge */}
-                  {channelHealth && (
-                    <div style={{
-                      marginTop: '6px',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      background: channelHealth.ok ? '#f0fdf4' : '#fef2f2',
-                      border: `1px solid ${channelHealth.ok ? '#86efac' : '#fca5a5'}`,
-                      color: channelHealth.ok ? '#166534' : '#991b1b',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}>
-                      <i className={`fa-solid ${channelHealth.ok ? 'fa-circle-check' : 'fa-triangle-exclamation'}`}></i>
-                      <span>{channelHealth.description}</span>
-                    </div>
-                  )}
-                  {targetChatId && /^\d+$/.test(targetChatId.trim()) && (
-                    <div style={{ marginTop: '6px', color: '#dc2626', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <i className="fa-solid fa-triangle-exclamation"></i>
-                      Notice: "{targetChatId}" is an individual user ID. Telegram Channel usernames must start with @ (e.g. @lomibingo_official) or negative chat IDs starting with -100.
-                    </div>
-                  )}
-                  <div style={{
-                    marginTop: '8px',
-                    padding: '12px 14px',
-                    background: '#f0f9ff',
-                    border: '1.5px solid #bae6fd',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                    color: '#0369a1',
-                    lineHeight: '1.6'
-                  }}>
-                    <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <i className="fa-solid fa-circle-info"></i> How to post announcements to your Telegram Channel:
-                    </div>
-                    <div>1. Open your Channel in Telegram (e.g. your announcement channel).</div>
-                    <div>2. Tap Channel Title &rarr; <b>Administrators &rarr; Add Administrator</b>.</div>
-                    <div>3. Search for <b>@{status?.bot?.username || 'LomiBingobot'}</b> and add it with <b>"Post Messages"</b> turned <b>ON</b>.</div>
-                    <div>4. Enter your channel @username (e.g. <code>@lomibingo</code>) above and click <b>Publish</b>!</div>
-                  </div>
-                </div>
-              )}
-
-            {targetType === 'all_users' && (
-              <div style={{
-                padding: '14px',
-                background: '#f0fdf4',
-                border: '1.5px solid #bbf7d0',
-                borderRadius: '10px',
-                fontSize: '13px',
-                color: '#166534',
-                lineHeight: '1.6'
-              }}>
-                <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <i className="fa-solid fa-users"></i> Direct 1-on-1 Broadcast to Registered Players
-                </div>
-                <div>
-                  This sends the promotional card directly into the private Telegram chat of all <b>{status?.metrics?.activeBotSubscribers || 0} active bot subscribers</b> with instant Mini App launch buttons.
-                </div>
-              </div>
-            )}
-
-            {targetType === 'test' && (
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                  Your Personal Telegram Chat ID (Numeric ID from @userinfobot)
-                </label>
-                <input
-                  type="text"
-                  value={targetChatId}
-                  onChange={(e) => setTargetChatId(e.target.value)}
-                  placeholder="e.g. 123456789"
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '14px',
-                    outline: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                />
-                <div style={{
-                  marginTop: '8px',
-                  padding: '10px 12px',
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  color: '#64748b'
-                }}>
-                  💡 <b>Instant Test:</b> Message <b>@userinfobot</b> on Telegram to see your numeric ID, paste it here, and verify the message layout before public posting!
-                </div>
-              </div>
-            )}
-
-            {/* Campaign Title */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                Campaign Internal Title
-              </label>
-              <input
-                type="text"
-                value={adTitle}
-                onChange={(e) => setAdTitle(e.target.value)}
-                placeholder="e.g. Weekend Mega Tournament 10,000 ETB"
-                style={{
-                  width: '100%',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '14px',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* Promo Banner Image URL */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                Promo Banner Image URL (Optional)
-              </label>
-              <input
-                type="text"
-                value={adPhoto}
-                onChange={(e) => setAdPhoto(e.target.value)}
-                placeholder="https://... (Direct image URL for flyer/banner)"
-                style={{
-                  width: '100%',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '14px',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* Message Body (HTML supported) */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                Ad Message / Caption (Supports HTML: &lt;b&gt;, &lt;i&gt;, emojis)
-              </label>
-              <textarea
-                rows={6}
-                value={adText}
-                onChange={(e) => setAdText(e.target.value)}
-                placeholder="Write your advertisement in Amharic & English..."
-                style={{
-                  width: '100%',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '14px',
-                  fontFamily: 'inherit',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                  resize: 'vertical'
-                }}
-              />
-            </div>
-
-            {/* Call-to-Action Button Label */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                  Interactive Button Text
-                </label>
-                <input
-                  type="text"
-                  value={adButtonText}
-                  onChange={(e) => setAdButtonText(e.target.value)}
-                  placeholder="🎮 Play Bingo Now & Get 10 ETB"
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '14px',
-                    outline: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                />
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '4px' }}>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-                    Button URL (Mini App Destination)
-                  </label>
-                  <div style={{ display: 'flex', gap: '4px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setAdButtonUrl(`https://t.me/${status?.bot?.username || 'LomiBingobot'}/play`)}
-                      style={{
-                        background: '#f0fdf4',
-                        color: '#166534',
-                        border: '1px solid #bbf7d0',
-                        borderRadius: '6px',
-                        padding: '2px 8px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                      title="Direct Mini App Link (Opens directly inside Telegram without browser prompt)"
-                    >
-                      🚀 t.me/play (Direct In-App)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAdButtonUrl(webAppUrl)}
-                      style={{
-                        background: '#f8fafc',
-                        color: '#475569',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '6px',
-                        padding: '2px 8px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                      title="Cloudflare WebApp URL"
-                    >
-                      🌐 Cloudflare Web URL
-                    </button>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  value={adButtonUrl}
-                  onChange={(e) => setAdButtonUrl(e.target.value)}
-                  placeholder={webAppUrl || 'https://...'}
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '14px',
-                    outline: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                />
-                {adButtonUrl && adButtonUrl.includes('onrender.com') && (
-                  <div style={{ marginTop: '4px', fontSize: '11px', color: '#b45309', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <i className="fa-solid fa-triangle-exclamation"></i>
-                    Render URL detected: The system will automatically use Cloudflare to protect your Render bandwidth.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Pin Message Toggle */}
-            {targetType === 'channel' && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginTop: '4px' }}>
-                <input
-                  type="checkbox"
-                  checked={pinMessage}
-                  onChange={(e) => setPinMessage(e.target.checked)}
-                  style={{ width: '18px', height: '18px', accentColor: '#0284c7' }}
-                />
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-                  📌 Pin post in Telegram channel after publishing
-                </span>
-              </label>
-            )}
-
-            {/* Broadcast Feedback Alert Banner */}
-            {broadcastFeedback && (
-              <div style={{
-                padding: '14px 16px',
-                borderRadius: '12px',
-                background: broadcastFeedback.type === 'success' ? '#f0fdf4' : '#fef2f2',
-                border: `1.5px solid ${broadcastFeedback.type === 'success' ? '#86efac' : '#fca5a5'}`,
-                color: broadcastFeedback.type === 'success' ? '#166534' : '#991b1b',
-                fontSize: '13px',
-                lineHeight: '1.5',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                gap: '12px'
-              }}>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <i className={`fa-solid ${broadcastFeedback.type === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation'}`} style={{ marginTop: '2px', fontSize: '16px' }}></i>
-                  <div>
-                    <div style={{ fontWeight: 700, marginBottom: '2px' }}>
-                      {broadcastFeedback.type === 'success' ? 'Campaign Published Successfully!' : 'Campaign Broadcast Issue'}
-                    </div>
-                    <div>{broadcastFeedback.message}</div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setBroadcastFeedback(null)}
-                  style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.7, padding: '2px' }}
-                >
-                  <i className="fa-solid fa-xmark"></i>
-                </button>
-              </div>
-            )}
-
-            {/* In-Bot Delivery Options */}
-            {targetType === 'all_users' && (
-              <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={true}
-                    disabled
-                    style={{ width: '16px', height: '16px', accentColor: '#16a34a' }}
-                  />
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-                    📌 Save as active in-bot promotion for <code>/promo</code> command & bot menu
-                  </span>
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={crossPostChannel}
-                    onChange={(e) => setCrossPostChannel(e.target.checked)}
-                    style={{ width: '16px', height: '16px', accentColor: '#0284c7' }}
-                  />
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-                    📣 Also cross-post announcement to Telegram Channel ({channelId || '@lomibingo_official'})
-                  </span>
-                </label>
-              </div>
-            )}
-
-            {/* Dispatch Action Button Bar */}
-            <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmModal(true)}
-                  disabled={isBroadcasting || !status?.config?.hasToken}
-                  style={{
-                    flex: 1.2,
-                    minWidth: '220px',
-                    padding: '14px',
-                    borderRadius: '12px',
-                    background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-                    color: '#ffffff',
-                    border: 'none',
-                    fontSize: '14px',
+                    background: isOnline ? '#e4f1e8' : '#fee2e2',
+                    color: isOnline ? '#1f6a37' : '#b0302f',
                     fontWeight: 700,
-                    cursor: isBroadcasting || !status?.config?.hasToken ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px',
-                    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.3)'
+                    whiteSpace: 'nowrap'
                   }}
                 >
-                  <i className={`fa-solid ${isBroadcasting ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}></i>
-                  {isBroadcasting
-                    ? 'Sending Broadcast...'
-                    : (targetType === 'test'
-                        ? 'Send Test Message'
-                        : (targetType === 'all_users'
-                            ? (crossPostChannel
-                                ? `🚀 Broadcast to Players + Channel (${channelId || '@lomibingo_official'})`
-                                : '🚀 Broadcast Promotion Inside Bot (All Players)')
-                            : `Publish Announcement to Channel (${targetChatId || channelId || '@lomibingo_official'})`))}
-                </button>
-
-                {targetType === 'all_users' && (
-                  <button
-                    type="button"
-                    onClick={() => handleSaveActivePromo(false)}
-                    disabled={isSavingPromo}
-                    style={{
-                      padding: '14px 18px',
-                      borderRadius: '12px',
-                      background: '#f0fdf4',
-                      color: '#15803d',
-                      border: '1.5px solid #86efac',
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      cursor: isSavingPromo ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px'
-                    }}
-                  >
-                    <i className={`fa-solid ${isSavingPromo ? 'fa-circle-notch fa-spin' : 'fa-floppy-disk'}`}></i>
-                    {isSavingPromo ? 'Saving...' : '💾 Save as Active Promo (/promo Only)'}
-                  </button>
-                )}
+                  {isOnline ? '● Online' : '○ Offline'}
+                </span>
               </div>
+              <div style={{ fontSize: '13px', color: 'var(--mute)', fontWeight: 500 }}>
+                {botUsername}
+              </div>
+            </div>
+          </div>
 
-              {targetType !== 'test' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetType('test');
-                    showToast('🧪 Switched to Test Send. Enter your numeric Telegram Chat ID to preview!');
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#0284c7',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    padding: '4px'
-                  }}
-                >
-                  <i className="fa-solid fa-flask"></i> Want to test first? Send a preview to your personal Telegram ID
-                </button>
-              )}
+          <div className="card">
+            <div style={{ fontSize: '13px', color: 'var(--mute)', fontWeight: 600 }}>Bot Subscribers</div>
+            <div style={{ fontSize: '26px', fontWeight: 800, color: 'var(--ink)', marginTop: '4px' }}>
+              {fmt(botSubscribers)}
+            </div>
+            <div style={{ fontSize: '12px', color: '#2e9e4f', fontWeight: 600, marginTop: '2px' }}>
+              {fmt(totalTgUsers)} total TG players
+            </div>
+          </div>
+
+          <div className="card">
+            <div style={{ fontSize: '13px', color: 'var(--mute)', fontWeight: 600 }}>Channel Connection</div>
+            <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--ink)', marginTop: '8px', wordBreak: 'break-word' }}>
+              {channelInput || 'Not configured'}
+            </div>
+            <div style={{ fontSize: '12px', color: channelVerified ? '#2e9e4f' : 'var(--mute)', fontWeight: 600, marginTop: '4px' }}>
+              {channelVerified ? '✓ Verified admin post access' : 'Use Test Connection in Promotions'}
+            </div>
+          </div>
+
+          <div className="card">
+            <div style={{ fontSize: '13px', color: 'var(--mute)', fontWeight: 600 }}>Campaigns Sent</div>
+            <div style={{ fontSize: '26px', fontWeight: 800, color: 'var(--ink)', marginTop: '4px' }}>
+              {fmt(campaignsSentCount)}
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--mute)', fontWeight: 500, marginTop: '2px' }}>
+              Total broadcasts dispatched
             </div>
           </div>
         </div>
 
-        {/* Right Column: Live Telegram Phone Simulator */}
-        <div>
-          <div style={{ background: '#0f172a', borderRadius: '24px', padding: '16px', boxShadow: '0 20px 40px rgba(0,0,0,0.25)', border: '4px solid #1e293b' }}>
-            
-            {/* Phone Top Notch / Speaker */}
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
-              <div style={{ width: '80px', height: '4px', background: '#334155', borderRadius: '4px' }}></div>
-            </div>
-
-            {/* Telegram Header Bar */}
-            <div style={{ background: '#1e293b', borderRadius: '12px', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'linear-gradient(135deg, #facc15, #eab308)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px' }}>
-                🍋
+        {/* 2. Mini App Controls Strip */}
+        <div className="tg-control-strip">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ fontSize: '18px' }}>🍋</span>
+            <div>
+              <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
+                Mini App &ldquo;Play Lomi&rdquo; Menu &amp; Commands
               </div>
-              <div>
-                <div style={{ color: '#ffffff', fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  {status?.bot?.first_name || 'Lomi Bingo'}
-                  <span style={{ fontSize: '10px', background: 'rgba(255,255,255,0.15)', padding: '1px 5px', borderRadius: '4px' }}>bot</span>
-                </div>
-                <div style={{ color: '#94a3b8', fontSize: '11px' }}>
-                  {targetType === 'channel' ? (targetChatId || '@lomibingo') : 'Live Preview'}
-                </div>
+              <div style={{ fontSize: '12.5px', color: 'var(--mute)' }}>
+                Sync bottom-left Mini App button &amp; slash commands with Telegram Bot API
               </div>
-            </div>
-
-            {/* Simulated Chat Bubble */}
-            <div style={{ background: '#1e293b', borderRadius: '16px', padding: '12px', maxWidth: '380px', margin: '0 auto', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
-              
-              {/* Optional Banner Image */}
-              {adPhoto && (
-                <div style={{ borderRadius: '12px', overflow: 'hidden', marginBottom: '10px', background: '#0f172a', maxHeight: '200px' }}>
-                  <img
-                    src={adPhoto}
-                    alt="Promo Banner Preview"
-                    style={{ width: '100%', height: '180px', objectFit: 'cover', display: 'block' }}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLElement).style.display = 'none';
-                    }}
-                  />
-                </div>
-              )}
-
-              {/* Message Text with HTML Simulation */}
-              <div 
-                style={{ color: '#f8fafc', fontSize: '13px', lineHeight: '1.5', whiteSpace: 'pre-wrap', marginBottom: '12px', wordBreak: 'break-word' }}
-                dangerouslySetInnerHTML={{ __html: adText }}
-              />
-
-              {/* Timestamp & Read Indicator */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px', fontSize: '10px', color: '#64748b', marginBottom: '8px' }}>
-                <span>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                <i className="fa-solid fa-check-double" style={{ color: '#38bdf8' }}></i>
-              </div>
-
-              {/* Inline Web App Action Button */}
-              {adButtonText && (
-                <div style={{
-                  background: 'linear-gradient(135deg, #0284c7, #0ea5e9)',
-                  color: '#ffffff',
-                  borderRadius: '10px',
-                  padding: '10px 14px',
-                  textAlign: 'center',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)',
-                  cursor: 'pointer'
-                }}>
-                  <i className="fa-solid fa-gamepad"></i>
-                  <span>{adButtonText}</span>
-                </div>
-              )}
-            </div>
-
-            <div style={{ textAlign: 'center', marginTop: '16px', color: '#64748b', fontSize: '11px' }}>
-              📱 Live Telegram Client Appearance
             </div>
           </div>
-        </div>
-      </div>
-      )}
-
-      {/* 2.5. Bot Greeting & Profile Management */}
-      {(activeSection === 'profile' || activeSection === 'all') && (
-      <div style={{
-        background: '#ffffff',
-        borderRadius: '20px',
-        padding: '24px',
-        border: '1.5px solid #e2e8f0',
-        marginBottom: '32px',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.03)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1.5px solid #f1f5f9', paddingBottom: '16px', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <i className="fa-solid fa-robot" style={{ color: '#8b5cf6' }}></i>
-              Telegram Bot Greeting & Profile Card Manager
-            </h3>
-            <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
-              Manage what users see before pressing Start ("What can this bot do?"), customize the in-chat welcome greeting, and broadcast directly to players.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={handleSetCommands}
-              disabled={isSettingCommands || !status?.config?.hasToken}
-              style={{
-                padding: '10px 16px',
-                borderRadius: '10px',
-                background: '#f0fdf4',
-                color: '#15803d',
-                border: '1.5px solid #bbf7d0',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: isSettingCommands || !status?.config?.hasToken ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
+              className="tg-btn k"
+              onClick={() => void handleSetMenuButton()}
+              disabled={isUpdatingMenu}
             >
-              <i className={`fa-solid ${isSettingCommands ? 'fa-circle-notch fa-spin' : 'fa-list-check'}`}></i>
-              {isSettingCommands ? 'Syncing...' : 'Sync [/] Menu (/play, /start, /bonus)'}
+              {isUpdatingMenu ? 'Updating...' : 'Update menu button'}
             </button>
-
             <button
               type="button"
-              onClick={handleLoadWelcomeIntoComposer}
-              style={{
-                padding: '10px 16px',
-                borderRadius: '10px',
-                background: '#f5f3ff',
-                color: '#6d28d9',
-                border: '1.5px solid #ddd6fe',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
+              className="tg-btn"
+              onClick={() => void handleSyncCommands()}
+              disabled={isSyncingCommands}
             >
-              <i className="fa-solid fa-bullhorn"></i>
-              Broadcast Welcome to All Players
+              {isSyncingCommands ? 'Syncing...' : 'Sync commands'}
             </button>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px' }}>
-          
-          {/* Card A: Official Bot Profile (setMyDescription & Short Bio) */}
-          <form onSubmit={handleSaveProfile} style={{ background: '#f8fafc', padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '15px', color: '#0f172a' }}>
-              <i className="fa-solid fa-address-card" style={{ color: '#6366f1' }}></i>
-              Telegram Bot Profile & "What can this bot do?"
-            </div>
-            <div style={{ fontSize: '12px', color: '#64748b', lineHeight: 1.5 }}>
-              Displayed on the empty chat screen before new users tap "Start", and on the bot's official profile page.
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Bot Description ("What can this bot do?")
-              </label>
-              <textarea
-                rows={4}
-                value={botDescription}
-                onChange={(e) => setBotDescription(e.target.value)}
-                placeholder="What can this bot do?..."
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '13px',
-                  lineHeight: 1.5,
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Short Bio / About (up to 120 chars)
-              </label>
-              <input
-                type="text"
-                maxLength={120}
-                value={botShortDescription}
-                onChange={(e) => setBotShortDescription(e.target.value)}
-                placeholder="e.g. 🍋 Lomi Bingo: Live multiplayer bingo with instant payouts!"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '13px',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
-              <button
-                type="submit"
-                disabled={isSavingProfile || !status?.config?.hasToken}
-                style={{
-                  padding: '10px 18px',
-                  borderRadius: '10px',
-                  background: '#4f46e5',
-                  color: '#ffffff',
-                  border: 'none',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  cursor: isSavingProfile || !status?.config?.hasToken ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}
-              >
-                <i className={`fa-solid ${isSavingProfile ? 'fa-circle-notch fa-spin' : 'fa-cloud-arrow-up'}`}></i>
-                {isSavingProfile ? 'Updating Telegram...' : 'Sync Profile to Telegram'}
-              </button>
-            </div>
-          </form>
-
-          {/* Card B: In-Chat Welcome Message on /start */}
-          <form onSubmit={handleSaveWelcome} style={{ background: '#f8fafc', padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '15px', color: '#0f172a' }}>
-              <i className="fa-solid fa-hand-sparkles" style={{ color: '#10b981' }}></i>
-              In-Chat Greeting Message (`/start` / `/play`)
-            </div>
-            <div style={{ fontSize: '12px', color: '#64748b', lineHeight: 1.5 }}>
-              Sent automatically into the user's chat whenever they open the bot or click "Start".
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Welcome Card Text (Supports HTML & Emojis)
-              </label>
-              <textarea
-                rows={5}
-                value={botWelcomeText}
-                onChange={(e) => setBotWelcomeText(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '13px',
-                  lineHeight: 1.5,
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Welcome Banner Image URL (Optional)
-              </label>
-              <input
-                type="text"
-                value={botWelcomePhoto}
-                onChange={(e) => setBotWelcomePhoto(e.target.value)}
-                placeholder="https://... (Leave empty for text-only card)"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '13px',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
-              <button
-                type="submit"
-                disabled={isSavingWelcome}
-                style={{
-                  padding: '10px 18px',
-                  borderRadius: '10px',
-                  background: '#059669',
-                  color: '#ffffff',
-                  border: 'none',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  cursor: isSavingWelcome ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}
-              >
-                <i className={`fa-solid ${isSavingWelcome ? 'fa-circle-notch fa-spin' : 'fa-check'}`}></i>
-                {isSavingWelcome ? 'Saving...' : 'Save Welcome Greeting'}
-              </button>
-            </div>
-          </form>
-
-        </div>
-      </div>
-      )}
-
-      {/* 3. Bot Settings & Channel Automation Card */}
-      {(activeSection === 'config' || activeSection === 'all') && (
-      <div style={{ background: '#ffffff', borderRadius: '20px', padding: '24px', border: '1.5px solid #e2e8f0', marginBottom: '32px', boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
-        <h3 style={{ margin: '0 0 16px', fontSize: '18px', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <i className="fa-solid fa-gear" style={{ color: '#eab308' }}></i>
-          Telegram Bot & Channel Automation Configuration
-        </h3>
-
-        <form onSubmit={handleSaveConfig} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-              Telegram Bot Token (from @BotFather)
-            </label>
-            <input
-              type="password"
-              value={botToken}
-              onChange={(e) => setBotToken(e.target.value)}
-              placeholder={status?.config?.hasToken ? `Configured (${status.config.tokenPreview})` : 'Enter Bot Token from @BotFather'}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                border: '1.5px solid #cbd5e1',
-                fontSize: '14px',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-              Hosted Web App URL (TMA Entrypoint)
-            </label>
-            <input
-              type="text"
-              value={webAppUrl}
-              onChange={(e) => setWebAppUrl(e.target.value)}
-              placeholder="https://..."
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                border: '1.5px solid #cbd5e1',
-                fontSize: '14px',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-              Official Telegram Channel Username, Link, or ID
-            </label>
-            <input
-              type="text"
-              value={channelId}
-              onChange={(e) => setChannelId(cleanChannelInput(e.target.value))}
-              placeholder="@lomibingo_official"
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                border: '1.5px solid #cbd5e1',
-                fontSize: '14px',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-              Auto-Post Big Winners to Channel
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', height: '42px' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
-                <input
-                  type="checkbox"
-                  checked={autoPostWins}
-                  onChange={(e) => setAutoPostWins(e.target.checked)}
-                  style={{ width: '18px', height: '18px', accentColor: '#16a34a' }}
-                />
-                Enable Auto-Announcement
-              </label>
-              <input
-                type="number"
-                value={winThreshold}
-                onChange={(e) => setWinThreshold(Number(e.target.value))}
-                placeholder="Min ETB"
-                style={{
-                  width: '90px',
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '13px',
-                  outline: 'none'
-                }}
-              />
-              <span style={{ fontSize: '12px', color: '#64748b' }}>ETB+</span>
-            </div>
-          </div>
-
-          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-            <button
-              type="submit"
-              disabled={isSavingConfig}
-              style={{
-                padding: '10px 20px',
-                borderRadius: '10px',
-                background: '#0f172a',
-                color: '#ffffff',
-                border: 'none',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: isSavingConfig ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
-            >
-              <i className={`fa-solid ${isSavingConfig ? 'fa-circle-notch fa-spin' : 'fa-floppy-disk'}`}></i>
-              {isSavingConfig ? 'Saving...' : 'Save Bot Configuration'}
-            </button>
-          </div>
-        </form>
-      </div>
-      )}
-
-      {/* 4. Broadcast History & Delivery Analytics Table */}
-      {(activeSection === 'history' || activeSection === 'all') && (
-      <div style={{ background: '#ffffff', borderRadius: '20px', padding: '24px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <i className="fa-solid fa-clock-rotate-left" style={{ color: '#64748b' }}></i>
-            Campaign History & Analytics ({broadcasts.length})
-          </h3>
+        {/* 3. Sub-Tabs Bar */}
+        <div className="tg-tabs" role="tablist">
           <button
             type="button"
-            onClick={loadData}
-            style={{
-              background: '#f1f5f9',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '6px 12px',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              color: '#475569'
-            }}
+            role="tab"
+            aria-selected={activeTab === 'ads'}
+            className={activeTab === 'ads' ? 'on' : ''}
+            onClick={() => setActiveTab('ads')}
           >
-            <i className="fa-solid fa-arrows-rotate"></i> Refresh
+            Promotions
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'chan'}
+            className={activeTab === 'chan' ? 'on' : ''}
+            onClick={() => setActiveTab('chan')}
+          >
+            Channel
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'start'}
+            className={activeTab === 'start' ? 'on' : ''}
+            onClick={() => setActiveTab('start')}
+          >
+            Greeting
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cfg'}
+            className={activeTab === 'cfg' ? 'on' : ''}
+            onClick={() => setActiveTab('cfg')}
+          >
+            Settings
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'hist'}
+            className={activeTab === 'hist' ? 'on' : ''}
+            onClick={() => setActiveTab('hist')}
+          >
+            History <span className="tg-c">{broadcasts.length}</span>
           </button>
         </div>
 
-        {broadcasts.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '36px', color: '#94a3b8' }}>
-            <i className="fa-solid fa-paper-plane" style={{ fontSize: '32px', marginBottom: '8px', opacity: 0.5 }}></i>
-            <p style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>No campaigns broadcasted yet.</p>
-            <p style={{ margin: '4px 0 0', fontSize: '12px' }}>Use the composer above to publish announcements to your channel or players.</p>
-          </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #f1f5f9', color: '#64748b', fontSize: '12px', textTransform: 'uppercase' }}>
-                  <th style={{ padding: '10px 14px' }}>Date</th>
-                  <th style={{ padding: '10px 14px' }}>Campaign Title</th>
-                  <th style={{ padding: '10px 14px' }}>Target</th>
-                  <th style={{ padding: '10px 14px' }}>Recipients</th>
-                  <th style={{ padding: '10px 14px' }}>Delivered</th>
-                  <th style={{ padding: '10px 14px' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {broadcasts.map((b) => (
-                  <tr key={b.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '12px 14px', color: '#64748b' }}>
-                      {new Date(b.created_at).toLocaleDateString()} {new Date(b.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 700, color: '#0f172a' }}>
-                      {b.title}
-                    </td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span style={{
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        background: b.target_type === 'channel' ? '#e0f2fe' : '#fef3c7',
-                        color: b.target_type === 'channel' ? '#0369a1' : '#b45309'
-                      }}>
-                        {b.target_type === 'channel' ? `Channel (${b.target_id || 'Default'})` : 'All Players'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{b.total_recipients}</td>
-                    <td style={{ padding: '12px 14px', color: '#16a34a', fontWeight: 700 }}>
-                      {b.sent_count} / {b.total_recipients}
-                    </td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span style={{
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        background: b.status === 'completed' ? '#dcfce7' : (b.status === 'sending' ? '#fef9c3' : '#fee2e2'),
-                        color: b.status === 'completed' ? '#166534' : (b.status === 'sending' ? '#854d0e' : '#991b1b')
-                      }}>
-                        {b.status.toUpperCase()}
-                      </span>
-                    </td>
-                  </tr>
+        {/* TAB 1: PROMOTIONS */}
+        {activeTab === 'ads' && (
+          <>
+            <div className="tg-live">
+              <span className="tg-dot" />
+              <div style={{ flex: 1, minWidth: '200px' }}>
+                <div className="tg-lt">Live in the bot&rsquo;s /promo menu</div>
+                <div className="tg-lv">
+                  {activePromo?.title || 'Weekend 10,000 ETB Mega Pot Tournament! 🏆'}
+                </div>
+                <div className="tr" style={{ fontSize: '13px', color: 'var(--mute)' }}>
+                  Button: {activePromo?.buttonText || `🎮 Play Lomi Now & Get ${registerBonus} ETB`}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="tg-btn"
+                onClick={() => {
+                  if (activePromo) {
+                    setCampaignTitle(activePromo.title);
+                    setCaption(activePromo.messageText);
+                    setBannerUrl(activePromo.photoUrl);
+                    setBtnText(activePromo.buttonText);
+                    setBtnUrl(activePromo.buttonUrl);
+                    showToast('📋 Loaded active /promo offer into editor');
+                  } else {
+                    handleApplyTemplate(TEMPLATES[1]);
+                  }
+                }}
+              >
+                Edit this offer
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+              <div className="tg-sh" style={{ margin: 0 }}>Start from a template</div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {([
+                  { id: 'bingo', label: '🍋 Bingo' },
+                  { id: 'keno', label: '🎱 Fast Keno' },
+                  { id: 'aviator', label: '✈️ Aviator' },
+                  { id: 'dual', label: '👑 VIP All' }
+                ] as const).map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`tg-btn ${campaignMode === m.id ? 'k' : ''}`}
+                    style={{ padding: '5px 12px', fontSize: '12px' }}
+                    onClick={() => setCampaignMode(m.id)}
+                  >
+                    {m.label}
+                  </button>
                 ))}
-              </tbody>
-            </table>
+                <button
+                  type="button"
+                  className="tg-btn"
+                  style={{
+                    padding: '5px 12px',
+                    fontSize: '12px',
+                    background: '#111827',
+                    color: '#facc15',
+                    borderColor: '#facc15'
+                  }}
+                  onClick={() => void handlePostKenoSpotlight()}
+                  disabled={isPostingKenoSpotlight}
+                >
+                  {isPostingKenoSpotlight ? 'Posting Keno...' : '⚡ 1-Click Keno Spotlight'}
+                </button>
+                <button
+                  type="button"
+                  className="tg-btn"
+                  style={{
+                    padding: '5px 12px',
+                    fontSize: '12px',
+                    background: '#7f1d1d',
+                    color: '#fef2f2',
+                    borderColor: '#ef4444'
+                  }}
+                  onClick={() => void handlePostAviatorSpotlight()}
+                  disabled={isPostingAviatorSpotlight}
+                >
+                  {isPostingAviatorSpotlight ? 'Posting Aviator...' : '✈️ 1-Click Aviator Spotlight'}
+                </button>
+              </div>
+            </div>
+            <div className="tg-tpls">
+              {TEMPLATES.filter(t => ((t as any).mode || 'bingo') === campaignMode).map(tpl => {
+                const isSelected = campaignTitle === tpl.title;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    className={`tg-tpl ${isSelected ? 'on' : ''}`}
+                    onClick={() => handleApplyTemplate(tpl)}
+                  >
+                    <i>{tpl.icon}</i>
+                    <span>
+                      <b>{tpl.name}</b>
+                      <small>{tpl.sub}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="tg-cols">
+              <div className="card">
+                <div className="tg-sec">
+                  <h4>Send to</h4>
+                  <p>Choose who receives this promotion.</p>
+                  <div className="tg-seg">
+                    <button
+                      type="button"
+                      className={targetDest === 'bot' ? 'on' : ''}
+                      onClick={() => setTargetDest('bot')}
+                    >
+                      In the bot
+                      <small>{fmt(botSubscribers)} active players</small>
+                    </button>
+                    <button
+                      type="button"
+                      className={targetDest === 'channel' ? 'on' : ''}
+                      onClick={() => setTargetDest('channel')}
+                    >
+                      Channel
+                      <small>{channelInput || '@Channel'}</small>
+                    </button>
+                    <button
+                      type="button"
+                      className={targetDest === 'test' ? 'on' : ''}
+                      onClick={() => setTargetDest('test')}
+                    >
+                      Test
+                      <small>Sent to test chat</small>
+                    </button>
+                  </div>
+                </div>
+
+                {targetDest === 'channel' && (
+                  <div className="tg-sec">
+                    <h4>Channel</h4>
+                    <p>Posts are published by {botUsername}.</p>
+                    <label htmlFor="tf_ch" style={{ marginTop: 0 }}>
+                      Channel username, link or chat ID
+                    </label>
+                    <div className="tg-inrow">
+                      <input
+                        type="text"
+                        id="tf_ch"
+                        value={channelInput}
+                        onChange={e => setChannelInput(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="tg-btn"
+                        onClick={() => void handleTestChannel()}
+                        disabled={isTestingChannel}
+                      >
+                        {isTestingChannel ? 'Testing...' : 'Test connection'}
+                      </button>
+                    </div>
+
+                    {channelVerified ? (
+                      <div className="tg-ok">✓ The bot is an admin here and can post messages.</div>
+                    ) : (
+                      <div
+                        style={{
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          color: '#991b1b',
+                          background: '#fee2e2',
+                          borderRadius: '12px',
+                          padding: '10px 14px',
+                          marginTop: '12px'
+                        }}
+                      >
+                        {channelStatusNote || `Tap "Test connection" to verify ${botUsername} has Post Messages admin permission.`}
+                      </div>
+                    )}
+
+                    <details className="tg-how">
+                      <summary>How to connect a channel</summary>
+                      <ol>
+                        <li>Open your channel in Telegram.</li>
+                        <li>Tap the channel title, then Administrators, then Add Administrator.</li>
+                        <li>Search for {botUsername} and turn on &ldquo;Post Messages&rdquo;.</li>
+                        <li>Enter the channel username above and click Test connection.</li>
+                      </ol>
+                    </details>
+                  </div>
+                )}
+
+                <div className="tg-sec">
+                  <h4>Message</h4>
+                  <p>
+                    {targetDest === 'bot'
+                      ? 'Players receive this campaign directly in Telegram.'
+                      : targetDest === 'test'
+                        ? 'Sends a safe preview without broadcasting to all users.'
+                        : 'This post will appear inside your official Telegram channel.'}
+                  </p>
+
+                  <label htmlFor="tf_title" style={{ marginTop: 0 }}>
+                    Campaign name <span className="tg-hint">Only admins see this</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="tf_title"
+                    value={campaignTitle}
+                    onChange={e => setCampaignTitle(e.target.value)}
+                  />
+
+                  <label htmlFor="tf_banner">
+                    Banner image URL <span className="tg-hint">Optional</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                    {[
+                      { label: '🎁 Gift', url: '/assets/images/auth-gift.jpg' },
+                      { label: '🍋 Bingo', url: '/assets/images/bingo-hero-banner.png' },
+                      { label: '🎱 Keno', url: '/assets/images/fast-keno-hero-exact.png' },
+                      { label: '✈️ Aviator', url: '/assets/images/aviator.png' },
+                      { label: '👑 VIP', url: '/assets/images/auth-hero.jpg' },
+                      { label: '🚫 None', url: '' }
+                    ].map(b => (
+                      <button
+                        key={b.label}
+                        type="button"
+                        className={`tg-btn ${bannerUrl === b.url ? 'k' : ''}`}
+                        style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                        onClick={() => setBannerUrl(b.url)}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    id="tf_banner"
+                    placeholder="https://... or /assets/images/..."
+                    value={bannerUrl}
+                    onChange={e => setBannerUrl(e.target.value)}
+                  />
+
+                  <div className="tg-lr">
+                    <label htmlFor="tf_cap">Caption</label>
+                    <span className="tg-tb">
+                      <button
+                        type="button"
+                        className="tg-fm"
+                        onClick={() => insertFormat('b')}
+                        aria-label="Bold"
+                        title="Bold"
+                      >
+                        <b>B</b>
+                      </button>
+                      <button
+                        type="button"
+                        className="tg-fm"
+                        onClick={() => insertFormat('i')}
+                        aria-label="Italic"
+                        title="Italic"
+                      >
+                        <i>I</i>
+                      </button>
+                      <span className="tg-cnt">{caption.length} / 1024</span>
+                    </span>
+                  </div>
+                  <textarea
+                    id="tf_cap"
+                    value={caption}
+                    onChange={e => setCaption(e.target.value)}
+                  />
+                  <div className="tr" style={{ marginTop: '6px', color: 'var(--mute)', fontSize: '12px' }}>
+                    Supports &lt;b&gt;, &lt;i&gt; and emojis.
+                  </div>
+                </div>
+
+                <div className="tg-sec">
+                  <h4>Button</h4>
+                  <p>Opens Lomi Bingo directly inside Telegram when tapped.</p>
+                  <div className="tg-2c">
+                    <div>
+                      <label htmlFor="tf_btn" style={{ marginTop: 0 }}>Button text</label>
+                      <input
+                        type="text"
+                        id="tf_btn"
+                        value={btnText}
+                        onChange={e => setBtnText(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="tf_url" style={{ marginTop: 0 }}>Button link</label>
+                      <input
+                        type="text"
+                        id="tf_url"
+                        value={btnUrl}
+                        onChange={e => setBtnUrl(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="tg-foot" style={{ flexWrap: 'wrap', gap: '10px' }}>
+                  {targetDest === 'channel' ? (
+                    <label className="tg-pin">
+                      <input
+                        type="checkbox"
+                        id="tf_pin"
+                        checked={pinPost}
+                        onChange={e => setPinPost(e.target.checked)}
+                      />
+                      Pin the post after publishing
+                    </label>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="tg-btn"
+                      onClick={() => void handleSaveActivePromo()}
+                      disabled={isSavingPromo}
+                    >
+                      {isSavingPromo ? 'Saving...' : 'Save to /promo'}
+                    </button>
+                    <button
+                      type="button"
+                      className="tg-pub"
+                      onClick={() => void handlePublish()}
+                      disabled={isPublishing}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M21 4L3 11l6 2 2 6 3-4 4 3z" />
+                      </svg>
+                      {isPublishing
+                        ? 'Publishing...'
+                        : targetDest === 'bot'
+                          ? 'Publish to all players'
+                          : targetDest === 'test'
+                            ? 'Send test message'
+                            : 'Publish to channel'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Sticky Phone Preview */}
+              <div className="tg-pvw">
+                <div className="tg-phone">
+                  <div className="tg-ph">
+                    <span className="tg-pa">L</span>
+                    <div>
+                      <div className="tg-pn">
+                        {targetDest === 'channel' ? 'Lomi Bingo Ethiopia' : botName} <i>bot</i>
+                      </div>
+                      <div className="tg-ps">
+                        {targetDest === 'channel' ? channelInput : botUsername}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="tg-wall">
+                    <div className="tg-bub">
+                      <div className="tg-img" style={{ overflow: 'hidden' }}>
+                        {bannerUrl.trim() && (
+                          <img
+                            src={bannerUrl}
+                            alt="Campaign banner preview"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        )}
+                      </div>
+                      <div
+                        className="tg-bc"
+                        dangerouslySetInnerHTML={{ __html: formatPreviewHtml(caption) }}
+                      />
+                      <div className="tg-bt">Live Preview ✓✓</div>
+                    </div>
+                    <div className="tg-ib">{btnText || '🎮 Play Lomi Bingo Now'}</div>
+                  </div>
+                </div>
+                <div className="tr" style={{ textAlign: 'center', marginTop: '10px', color: 'var(--mute)', fontSize: '12px' }}>
+                  Live preview in Telegram
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* TAB 2: CHANNEL */}
+        {activeTab === 'chan' && (
+          <>
+            <div className="card">
+              <div className="tg-kpis" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div>
+                  <b>{channelInput || 'Unset'}</b>
+                  <span>Configured Channel</span>
+                </div>
+                <div>
+                  <b>{fmt(broadcasts.filter(b => b.target_type === 'channel').length)}</b>
+                  <span>Channel Campaigns</span>
+                  <em>Real DB History</em>
+                </div>
+                <div>
+                  <b>{channelVerified ? 'Admin Verified' : 'Pending Check'}</b>
+                  <span>Post Permissions</span>
+                  <button
+                    type="button"
+                    className="tg-btn"
+                    style={{ marginTop: '8px', padding: '5px 12px', fontSize: '12px' }}
+                    onClick={() => void handleTestChannel()}
+                    disabled={isTestingChannel}
+                  >
+                    {isTestingChannel ? 'Checking...' : 'Verify Channel'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ height: '16px' }} />
+
+            <div className="card">
+              <h3>Recent channel posts</h3>
+              <div className="wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Campaign</th>
+                      <th>Target</th>
+                      <th>Reach</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {broadcasts.filter(b => b.target_type === 'channel').length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--mute)', padding: '24px 0' }}>
+                          No channel posts published yet. Use the Promotions tab to create your first announcement!
+                        </td>
+                      </tr>
+                    ) : (
+                      broadcasts
+                        .filter(b => b.target_type === 'channel')
+                        .map(b => (
+                          <tr key={b.id}>
+                            <td>{new Date(b.created_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</td>
+                            <td>{b.title}</td>
+                            <td><span className="tg-chip ch">Channel</span></td>
+                            <td>{fmt(b.sent_count || 1)}</td>
+                            <td><span className="b ok">{b.status === 'completed' ? 'Sent' : b.status}</span></td>
+                          </tr>
+                        ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* TAB 3: GREETING */}
+        {activeTab === 'start' && (
+          <div className="tg-cols">
+            <div className="card">
+              <div className="tg-sec" style={{ border: 0, padding: 0, margin: 0 }}>
+                <h4>Welcome message (/start)</h4>
+                <p>Shown when someone opens {botUsername} or sends /start. Supports &lt;b&gt; and &lt;i&gt;.</p>
+                <textarea
+                  aria-label="Welcome message"
+                  value={welcomeGreeting}
+                  onChange={e => setWelcomeGreeting(e.target.value)}
+                  style={{ minHeight: '220px' }}
+                />
+                <div className="tg-foot" style={{ marginTop: '18px' }}>
+                  <span />
+                  <button
+                    type="button"
+                    className="tg-btn k"
+                    onClick={() => void handleSaveGreeting()}
+                    disabled={isSavingGreeting}
+                  >
+                    {isSavingGreeting ? 'Saving...' : 'Save greeting'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="tg-pvw">
+              <div className="tg-phone">
+                <div className="tg-ph">
+                  <span className="tg-pa">L</span>
+                  <div>
+                    <div className="tg-pn">{botName} <i>bot</i></div>
+                    <div className="tg-ps">{botUsername}</div>
+                  </div>
+                </div>
+
+                <div className="tg-wall">
+                  <div className="tg-bub">
+                    <div
+                      className="tg-bc"
+                      dangerouslySetInnerHTML={{ __html: formatPreviewHtml(welcomeGreeting) }}
+                    />
+                    <div className="tg-bt">/start preview</div>
+                  </div>
+                  <div className="tg-ib">🎮 Play Lomi Bingo</div>
+                </div>
+              </div>
+              <div className="tr" style={{ textAlign: 'center', marginTop: '10px', color: 'var(--mute)', fontSize: '12px' }}>
+                Live preview in Telegram
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: SETTINGS */}
+        {activeTab === 'cfg' && (
+          <div className="card">
+            <div className="tg-sec">
+              <h4>Bot, Channel &amp; Mini App Configuration</h4>
+              <p>Persisted in Neon DB admin_settings with environment fallback.</p>
+              <div className="tg-2c">
+                <div>
+                  <label style={{ marginTop: 0 }}>Bot username</label>
+                  <input type="text" readOnly value={botUsername} />
+                </div>
+                <div>
+                  <label style={{ marginTop: 0 }}>Official channel</label>
+                  <input
+                    type="text"
+                    value={channelInput}
+                    onChange={e => setChannelInput(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="tg-2c" style={{ marginTop: '12px' }}>
+                <div>
+                  <label style={{ marginTop: 0 }}>Mini App WebApp URL</label>
+                  <input
+                    type="text"
+                    value={webAppUrlInput}
+                    onChange={e => setWebAppUrlInput(e.target.value)}
+                    placeholder="https://..."
+                  />
+                </div>
+                <div>
+                  <label style={{ marginTop: 0 }}>Mega Win Auto-Post Threshold (ETB)</label>
+                  <input
+                    type="text"
+                    value={megaWinThreshold}
+                    onChange={e => setMegaWinThreshold(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <label className="tg-pin" style={{ marginTop: '14px' }}>
+                <input
+                  type="checkbox"
+                  checked={autoPostMegaWins}
+                  onChange={e => setAutoPostMegaWins(e.target.checked)}
+                />
+                Automatically announce Bingo Mega Wins in the official Telegram channel
+              </label>
+
+              <div className="tg-2c" style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--line)' }}>
+                <div>
+                  <label style={{ marginTop: 0 }}>Fast Keno Big-Win Auto-Post Threshold (ETB)</label>
+                  <input
+                    type="text"
+                    value={kenoWinThreshold}
+                    onChange={e => setKenoWinThreshold(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <label className="tg-pin" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={autoPostKenoWins}
+                      onChange={e => setAutoPostKenoWins(e.target.checked)}
+                    />
+                    🎱 Auto-post Fast Keno Big Wins (?startapp=keno)
+                  </label>
+                </div>
+              </div>
+
+              <div className="tg-2c" style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--line)' }}>
+                <div>
+                  <label style={{ marginTop: 0 }}>Aviator Big-Win Auto-Post Threshold (ETB)</label>
+                  <input
+                    type="text"
+                    value={aviatorWinThreshold}
+                    onChange={e => setAviatorWinThreshold(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <label className="tg-pin" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={autoPostAviatorWins}
+                      onChange={e => setAutoPostAviatorWins(e.target.checked)}
+                    />
+                    ✈️ Auto-post Aviator Big Wins (?startapp=aviator)
+                  </label>
+                </div>
+              </div>
+
+              <div className="tg-foot" style={{ marginTop: '18px', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="tg-btn"
+                  onClick={() => void handleSyncWebhook()}
+                  disabled={isSyncingWebhook}
+                >
+                  {isSyncingWebhook ? 'Syncing Webhook...' : 'Sync Webhook'}
+                </button>
+                <button
+                  type="button"
+                  className="tg-btn k"
+                  onClick={() => void handleSaveConfig()}
+                  disabled={isSavingConfig}
+                >
+                  {isSavingConfig ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </div>
+
+            <div className="tg-sec" style={{ border: 0, padding: 0, margin: 0 }}>
+              <div className="row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <h4 style={{ margin: 0 }}>Webhook &amp; Token Security</h4>
+                  <div className="tr" style={{ marginTop: '4px', color: 'var(--mute)', fontSize: '13px' }}>
+                    {webhookUrlStatus ? `Active webhook: ${webhookUrlStatus}` : 'Bot token is stored securely on the backend server.'}
+                  </div>
+                </div>
+                <span className="b k">{status?.config?.hasToken ? 'Token Active' : 'No Token'}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: HISTORY */}
+        {activeTab === 'hist' && (
+          <div className="card">
+            <h3>Campaign history</h3>
+            <div className="wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Campaign</th>
+                    <th>Sent to</th>
+                    <th>Reach</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {broadcasts.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--mute)', padding: '24px 0' }}>
+                        No campaigns published yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    broadcasts.map(b => {
+                      const isChannel = b.target_type === 'channel';
+                      const isTest = b.target_type === 'test';
+                      const chipClass = isChannel ? 'ch' : isTest ? 'ts' : 'bt';
+                      const targetLabel = isChannel ? 'Channel' : isTest ? 'Test' : 'Bot Players';
+
+                      return (
+                        <tr key={b.id}>
+                          <td>{new Date(b.created_at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                          <td><strong>{b.title}</strong></td>
+                          <td><span className={`tg-chip ${chipClass}`}>{targetLabel}</span></td>
+                          <td>{fmt(b.sent_count || 0)}</td>
+                          <td><span className="b ok">{b.status === 'completed' ? 'Sent' : b.status}</span></td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
-      )}
-
-      {/* Confirmation Modal */}
-      {showConfirmModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.6)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 9999,
-          padding: '16px'
-        }}>
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '20px',
-            padding: '24px',
-            maxWidth: '440px',
-            width: '100%',
-            boxShadow: '0 20px 50px rgba(0,0,0,0.2)'
-          }}>
-            <h4 style={{ margin: '0 0 10px', fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
-              Confirm Broadcast Dispatch
-            </h4>
-            <p style={{ margin: '0 0 16px', fontSize: '14px', color: '#475569', lineHeight: 1.5 }}>
-              Are you sure you want to publish <strong>"{adTitle}"</strong> to{' '}
-              <span style={{ color: '#0284c7', fontWeight: 700 }}>
-                {targetType === 'channel'
-                  ? `Telegram Channel ${targetChatId || channelId || '@lomibingo_official'}`
-                  : (targetType === 'all_users'
-                      ? (crossPostChannel
-                          ? `All Registered Players AND Telegram Channel (${channelId || '@lomibingo_official'})`
-                          : 'All Registered Players (In-Bot Direct)')
-                      : 'Your Personal Chat')}
-              </span>?
-            </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => setShowConfirmModal(false)}
-                style={{
-                  padding: '10px 16px',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  background: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '14px',
-                  cursor: 'pointer'
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDispatchBroadcast}
-                style={{
-                  padding: '10px 20px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  background: '#0284c7',
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  fontSize: '14px',
-                  cursor: 'pointer'
-                }}
-              >
-                Yes, Send Now
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 };
+
+export default TelegramBotDesk;

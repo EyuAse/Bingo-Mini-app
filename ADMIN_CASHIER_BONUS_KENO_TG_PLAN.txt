@@ -1,0 +1,161 @@
+================================================================================
+LOMI BINGO STAGING — P2P CASHIER RESPONSIVE FIX + SONIC BONUS PAGE +
+KENO LUXURY TELEGRAM POSTING IMPLEMENTATION PLAN (DEEP-AUDITED)
+Target Branch: staging ONLY (https://lomi-bingo-staging.onrender.com)
+Target DB:     Neon Staging ONLY (ep-twilight-darkness-b49vvqvw)
+Production:    UNTOUCHED (main branch & prod DB completely isolated)
+================================================================================
+
+1. OVERVIEW & OBJECTIVES
+--------------------------------------------------------------------------------
+1) Fix P2P Cashier Responsive Cut-Off (Observed in Admin Screenshot):
+   - In desktop view with sidebar open, the 9-column P2P Cashier table
+     currently overflows the viewport and clips the `Actions` column (`Approve` /
+     `Reject` / `Slip`).
+   - Fix CSS flex/grid containment (`min-width: 0; max-width: 100%; overflow-x: hidden;`)
+     and compact P2P Cashier columns + `< 768px` mobile card layout so every
+     action button is 100% visible without horizontal page clipping.
+
+2) Add Sonic's Bonus & Rewards Page (`BonusRewardsDesk.tsx`) Without Errors:
+   - Add `Bonus & Rewards` -> `Bonus` (`coins`, `Live`) in `AdminSidebar.tsx`.
+   - Build `server/routes/admin_rewards.ts` strictly on verified Lomi Bingo
+     tables (`wallets`, `wallet_transactions`, `referrals`, `users`) + new
+     `bonus_reward_settings` (seeded `10.00 ETB` reg bonus, `10%` referral,
+     `50 ETB` min deposit, `500 ETB` max cap) and `bonus_rule_audit_logs`.
+   - Wire BOTH registration paths in `server/routes/auth.ts` (`/telegram` AND
+     `/register`) plus `server/routes/admin.ts` (`/deposits/:id/approve`
+     referral bonus) to read `bonus_reward_settings` with `try/catch` safe
+     fallbacks (`10 ETB` / `10%`).
+
+3) Upgrade Telegram Bot & Ads (`TelegramBotDesk.tsx`) for Luxury Keno Posting:
+   - Add Game Mode Switcher (`Bingo` | `Fast Keno 🎱` | `Dual VIP`), luxury
+     bilingual Keno templates, `?startapp=keno` deep-link generator & handler
+     in `src/App.tsx`, 1-click Live Keno Spotlight/Winner Recap publisher, and
+     non-blocking automated Keno Big-Win channel announcements from
+     `KenoGameEngine.ts` `settleRound()`.
+
+--------------------------------------------------------------------------------
+2. CROSS-SYSTEM ERROR & RISK AUDIT (BINGO / KENO / WALLETS / ADMIN / AUTH)
+--------------------------------------------------------------------------------
+Audited directly against source code & Neon Staging schema:
+
+RISK 1 — P2P Cashier Horizontal Cut-Off & Admin Layout Regression
+- Verified in `src/styles/admin-enqu.css`: `.admin-tab-content.enqu-overview-mode`
+  and `.enqu-dashboard-main` lacked `min-width: 0; max-width: 100%; overflow-x: hidden;`,
+  and `.enqu-dashboard-main .card` lacked `min-width: 0; max-width: 100%;`.
+- Control: Apply `min-width: 0; max-width: 100%; overflow-x: hidden;` to
+  `.admin-tab-content.enqu-overview-mode` & `.enqu-dashboard-main`, compact
+  `CashierDesk.tsx` to 8 tight columns (`Order / Time`, `Rail`, `Ref`,
+  `Player`, `Account`, `Amount`, `Status`, `Actions` with `9px 8px` padding
+  and bounded `max-width` truncation), plus mobile card view (`< 768px`).
+  Zero changes to `DashboardOverview`, `PlayerAccountsDesk`, `OfficialAccountsDesk`,
+  `CashflowDesk`, `KenoAdminDesk`, `CartelasDesk`, `BotEngineControllerDesk`, or
+  `BotAccountsDesk`.
+
+RISK 2 — Sonic's Missing Coin Tables (`coin_wallets`, `coin_redemptions`)
+- Verified: Staging DB has NO `coin_wallets` or `coin_redemptions` tables.
+- Control: Zero queries to `coin_*` tables anywhere. `BonusRewardsDesk` +
+  `admin_rewards.ts` operate purely on `wallets.bonus`, `wallet_transactions`,
+  `referrals`, `users`, `bonus_reward_settings`, and `bonus_rule_audit_logs`.
+
+RISK 3 — Registration & Referral Bonus Divergence Across Auth/Admin/Wallet
+- Verified in `server/routes/auth.ts`: BOTH `POST /api/auth/telegram` (lines
+  193-206) AND `POST /api/auth/register` (lines 337-349) hardcode `10.00` ETB
+  welcome bonus. `server/routes/admin.ts` (`POST /deposits/:id/approve`, lines
+  409-459) hardcodes `10%` referral bonus.
+- Control:
+  * Seed `bonus_reward_settings` (`id = 1`) with `reg_bonus_amount = 10.00`,
+    `ref_bonus_percent = 10.00`, `ref_min_deposit = 50.00`, `ref_max_cap = 500.00`
+    so live behavior is 100% preserved on deploy.
+  * Update BOTH `/telegram` AND `/register` in `auth.ts` to read
+    `getWelcomeBonusSettings()` (with `10.00` ETB fallback). If disabled or `0`,
+    insert `0.00` bonus and skip writing a `0`-ETB `'bonus'` transaction.
+  * Update `admin.ts` deposit approval referral check with `try/catch` fallback
+    (`10%`), honoring `ref_bonus_enabled`, `ref_min_deposit`, and `ref_max_cap`.
+  * **CRITICAL `WalletContext.tsx` Socket Catch (`lines 105-114`):**
+    `WalletContext` checks `if (typeof data.amount === 'number') setBalance(prev => prev + data.amount)`!
+    So `POST /api/admin/rewards/adjust-bonus` MUST emit
+    `{ userId, bonus: newBonus, balance: currentBalance }` (WITHOUT `amount`)
+    so cash `balance` is NEVER altered by a bonus adjustment!
+  * Respect `wallet_transactions_type_check` (`'bonus'` on add, `'admin_adjustment'`
+    on deduct) and `wallets.bonus >= 0` (`Math.max(0, currentBonus - delta)`).
+
+RISK 4 — Keno Engine Timer Blocking & Missing Winner Name (`KenoGameEngine.ts`)
+- Verified in `server/game/KenoGameEngine.ts`: `KenoTicket` holds `userId`,
+  `betAmount`, `isBonus`, `hitCount`, `multiplier`, `payoutAmount` — it has NO
+  `userName` field! And `settleRound()` runs inside the timed Keno draw loop.
+- Control:
+  * In `settleRound()`, after settling & emitting `player:settled`, identify the
+    highest cash (`!ticket.isBonus`) winning ticket in the round and call
+    `void telegramBotService.announceKenoWinner({ userId, amount, spotCount, hitCount, multiplier, roundNumber }).catch(...)`
+    with **ZERO `await`** inside `KenoGameEngine.ts`.
+  * Inside `telegramBotService.announceKenoWinner()`, check
+    `cfg.autoPostKenoWins && amount >= cfg.kenoWinThreshold && cfg.channelId && cfg.token`
+    BEFORE querying `users` for the player's display name (`SELECT full_name, first_name FROM users WHERE id = $1`).
+    Default `telegram_auto_post_keno_wins` to `'false'` so Staging never spams
+    until Admin toggles it on.
+
+RISK 5 — Telegram `startapp=keno` Deep-Link & Canary Guard (`App.tsx`)
+- Verified in `src/App.tsx`: Authenticated users auto-route to `'games'`, and
+  Keno access is gated by `keno` feature flag (`disabled` / `canary` / `enabled` / `maintenance`).
+- Control: When `window.Telegram?.WebApp?.initDataUnsafe?.start_param === 'keno'`
+  after auth, check `apiClient.keno.getFeatureFlag()` first; only switch to
+  `'keno'` if `flag.playable === true`, otherwise stay safely in `'games'`.
+
+--------------------------------------------------------------------------------
+3. PHASED IMPLEMENTATION PLAN (STAGING ONLY)
+--------------------------------------------------------------------------------
+
+PHASE A — Fix P2P Cashier Responsive Layout & Action Visibility
+- `src/styles/admin-enqu.css`:
+  * Enforce `min-width: 0; max-width: 100%; overflow-x: hidden;` on
+    `.admin-tab-content.enqu-overview-mode`, `.enqu-dashboard-main`, and `.card`.
+  * Add `.p2p-cashier-table` compact cell rules + `< 768px` mobile card rules.
+- `src/components/admin/CashierDesk.tsx`:
+  * Streamline to 8 tight columns (`Order / Time`, `Rail`, `Ref`, `Player`,
+    `Account`, `Amount`, `Status`, `Actions`), bounded width ellipsis, compact
+    `Approve` / `Reject` / `Slip` action pills, plus mobile card list `< 768px`.
+
+PHASE B — Sonic Bonus & Rewards Page (`BonusRewardsDesk.tsx`) + Dynamic Rules
+- Migration (`server/db/migrations/20261128_bonus_reward_settings.sql` applied
+  to Neon Staging ONLY):
+  * Create `bonus_reward_settings` (singleton `id = 1`, seeded `10.00` ETB reg
+    bonus, `10%` referral, `50` ETB min deposit, `500` ETB max cap) and
+    `bonus_rule_audit_logs`.
+- Backend (`server/routes/admin_rewards.ts` mounted at `/api/admin/rewards`,
+  `requireAdmin`):
+  * `GET /kpis`, `GET /settings`, `POST /settings`, `GET /bonus-wallets`,
+    `POST /adjust-bonus` (ACID transaction + `wallet_transactions` +
+    `{ userId, bonus, balance }` socket push), `GET /winners`.
+- Wire `server/routes/auth.ts` (both `/telegram` & `/register`) and
+  `server/routes/admin.ts` (`/deposits/:id/approve`) to `bonus_reward_settings`
+  with safe fallbacks.
+- Frontend:
+  * Add `Bonus & Rewards` -> `Bonus` (`'coins'`, `statusTag: 'Live'`) in
+    `AdminSidebar.tsx` & `AdminPage.tsx`.
+  * Create `src/components/admin/BonusRewardsDesk.tsx` + `apiClient.admin.rewards.*`.
+
+PHASE C — Telegram Bot & Ads Luxury Keno Posting Upgrade
+- Backend:
+  * `server/services/telegramBotService.ts`: add `autoPostKenoWins` (default
+    `false`), `kenoWinThreshold` (default `200`), `announceKenoWinner(...)`.
+  * `server/routes/telegramBot.ts`: expose Keno auto-post config in `GET /status`
+    & `POST /configure`, add `GET /keno-spotlight` & `POST /post-keno-recap`.
+  * `server/game/KenoGameEngine.ts`: non-blocking `void telegramBotService.announceKenoWinner(...).catch(...)`
+    in `settleRound()` for largest cash winner (`!ticket.isBonus`).
+- Frontend:
+  * `src/App.tsx`: safe `?startapp=keno` routing guarded by `keno.getFeatureFlag()`.
+  * `src/components/admin/TelegramBotDesk.tsx`: Game Mode Switcher (`Bingo` |
+    `Fast Keno 🎱` | `Dual VIP`), luxury Keno templates, Deep-Link selector,
+    Live Keno Spotlight & 1-click Poster, and Keno Auto-Post toggle + threshold.
+
+PHASE D — Full Verification & Live Staging Sign-Off
+- Run `npx.cmd tsc --noEmit`, `npm.cmd run build` (verify CSS isolation & zero
+  errors), and all Bingo/Keno regression suites (`test_keno_guards.ts`,
+  `test_keno_rtp_guard.ts`, `test_night_zero_bot_waiting.ts`,
+  `test_room10_hourly_schedule.ts`, `test_phase3_dynamic_probability.ts`,
+  `test_phase1_transactions_api.ts`).
+- Push to `staging` ONLY, verify Render deploy live, and run live E2E checks
+  for P2P Cashier, Bonus & Rewards (settings + adjust + cleanup), Keno spotlight
+  & Telegram config endpoints, and Bingo/Keno public health.
+================================================================================

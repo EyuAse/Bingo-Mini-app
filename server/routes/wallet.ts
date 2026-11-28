@@ -37,24 +37,140 @@ router.get('/balance', requireAuth, async (req: AuthenticatedRequest, res) => {
 });
 
 /**
- * Submit Deposit Request (Telebirr / CBE)
+ * Public: Get Currently Active Official Deposit Accounts (Managed by Admin)
+ * Evaluates EAT daily limit auto-pause cleanly so paused or full rails are hidden from players.
+ */
+router.get('/deposit-accounts', async (_req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+
+    const accountsRes = await query(`
+      WITH eat_today AS (
+        SELECT
+          target_account_id,
+          COALESCE(SUM(amount), 0) AS received_today
+        FROM deposit_requests
+        WHERE status = 'approved'
+          AND target_account_id IS NOT NULL
+          AND (created_at AT TIME ZONE 'Africa/Addis_Ababa')::date = (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date
+        GROUP BY target_account_id
+      )
+      SELECT
+        pa.id,
+        pa.provider,
+        pa.account_title,
+        pa.account_number,
+        pa.account_name,
+        pa.badge,
+        pa.is_primary,
+        pa.daily_limit,
+        pa.max_per_deposit,
+        pa.auto_pause_at_daily_limit,
+        pa.display_order,
+        COALESCE(et.received_today, 0) AS received_today
+      FROM payment_accounts pa
+      LEFT JOIN eat_today et ON et.target_account_id = pa.id
+      WHERE pa.is_active = true
+        AND pa.status = 'Active'
+        AND pa.is_verified = true
+        AND NOT (
+          pa.auto_pause_at_daily_limit = true
+          AND pa.daily_limit > 0
+          AND COALESCE(et.received_today, 0) >= pa.daily_limit
+        )
+      ORDER BY
+        CASE pa.provider WHEN 'Telebirr' THEN 1 WHEN 'CBE' THEN 2 WHEN 'M-Pesa' THEN 3 ELSE 4 END,
+        pa.is_primary DESC,
+        pa.display_order ASC,
+        pa.created_at ASC
+    `);
+
+    const formatNum = (provider: string, num: string) => {
+      const clean = String(num || '').replace(/\s+/g, '');
+      if ((provider === 'Telebirr' || provider === 'M-Pesa') && clean.length === 10) {
+        return `${clean.slice(0, 2)} ${clean.slice(2, 4)} ${clean.slice(4, 6)} ${clean.slice(6, 8)} ${clean.slice(8)}`;
+      }
+      if (provider === 'CBE' && clean.length === 13) {
+        return `${clean.slice(0, 4)} ${clean.slice(4, 8)} ${clean.slice(8)}`;
+      }
+      return clean;
+    };
+
+    const accounts = accountsRes.rows.map((a: any) => ({
+      id: a.id,
+      provider: a.provider as 'Telebirr' | 'CBE' | 'M-Pesa',
+      serviceName: a.provider === 'CBE' ? 'CBE Birr' : a.provider,
+      accountTitle: a.account_title,
+      accountNumber: a.account_number,
+      formattedNumber: formatNum(a.provider, a.account_number),
+      accountName: a.account_name,
+      badge: a.badge || undefined,
+      isPrimary: !!a.is_primary,
+      maxPerDeposit: parseFloat(a.max_per_deposit || '0')
+    }));
+
+    return res.json({ success: true, accounts });
+  } catch (error: any) {
+    console.error('❌ [Wallet Deposit Accounts Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to retrieve deposit accounts' });
+  }
+});
+
+/**
+ * Submit Deposit Request (Telebirr / CBE / M-Pesa)
  */
 router.post('/deposit', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const userId = req.user!.id;
-    const { amount, paymentMethod, playerPhone, transactionRef, receiptImage } = req.body;
+    const {
+      amount,
+      paymentMethod,
+      playerPhone,
+      transactionRef,
+      receiptImage,
+      targetAccountId,
+      targetAccountNumber
+    } = req.body;
 
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount < 50) {
       return res.status(400).json({ success: false, error: 'Minimum deposit is 50 ETB.' });
     }
 
-    if (!paymentMethod || !['Telebirr', 'CBE'].includes(paymentMethod)) {
-      return res.status(400).json({ success: false, error: 'Payment method must be Telebirr or CBE.' });
+    if (!paymentMethod || !['Telebirr', 'CBE', 'M-Pesa'].includes(paymentMethod)) {
+      return res.status(400).json({ success: false, error: 'Payment method must be Telebirr, CBE, or M-Pesa.' });
     }
 
     if (!playerPhone || playerPhone.trim().length < 8) {
       return res.status(400).json({ success: false, error: 'Valid phone number is required.' });
+    }
+
+    let resolvedAccountId: string | null = null;
+    let resolvedAccountNumber: string | null =
+      typeof targetAccountNumber === 'string' && targetAccountNumber.trim()
+        ? targetAccountNumber.trim().replace(/\s+/g, '')
+        : null;
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof targetAccountId === 'string' && uuidRegex.test(targetAccountId)) {
+      const accCheck = await query(
+        `SELECT id, provider, account_number, is_active, status, is_verified
+         FROM payment_accounts
+         WHERE id = $1`,
+        [targetAccountId]
+      );
+      if (accCheck.rows.length > 0) {
+        const targetAcc = accCheck.rows[0];
+        if (!targetAcc.is_active || targetAcc.status !== 'Active' || !targetAcc.is_verified) {
+          return res.status(400).json({
+            success: false,
+            error: 'This deposit account was just paused. Please refresh and select an active account.'
+          });
+        }
+        resolvedAccountId = targetAcc.id;
+        resolvedAccountNumber = targetAcc.account_number;
+      }
     }
 
     const cleanRef = transactionRef?.trim() || `TX-${paymentMethod.toUpperCase()}-${Date.now().toString().slice(-6)}`;
@@ -70,10 +186,22 @@ router.post('/deposit', requireAuth, async (req: AuthenticatedRequest, res) => {
     }
 
     const insertRes = await query(
-      `INSERT INTO deposit_requests (user_id, amount, payment_method, player_phone, transaction_ref, receipt_image, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
-       RETURNING id, amount, payment_method, player_phone, transaction_ref, status, created_at`,
-      [userId, numAmount, paymentMethod, playerPhone.trim(), cleanRef, receiptImage || null]
+      `INSERT INTO deposit_requests (
+         user_id, amount, payment_method, player_phone, transaction_ref, receipt_image,
+         target_account_id, target_account_number, status
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+       RETURNING id, amount, payment_method, player_phone, transaction_ref, target_account_id, target_account_number, status, created_at`,
+      [
+        userId,
+        numAmount,
+        paymentMethod,
+        playerPhone.trim(),
+        cleanRef,
+        receiptImage || null,
+        resolvedAccountId,
+        resolvedAccountNumber
+      ]
     );
 
     const deposit = insertRes.rows[0];

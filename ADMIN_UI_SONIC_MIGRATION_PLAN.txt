@@ -1,0 +1,174 @@
+================================================================================
+LOMI BINGO — PHASE-BY-PHASE SONIC ENQU ADMIN UI MIGRATION PLAN (STAGING ONLY)
+================================================================================
+Target Branch: staging ONLY (https://lomi-bingo-staging.onrender.com/#admin)
+Operating Rule: Execute ONE PHASE AT A TIME. Each phase compiles cleanly,
+                passes checks, deploys ONLY to `staging`, and leaves `main`,
+                `server/**`, Bingo, Keno, and Player Wallet/Deposits untouched.
+
+NON-NEGOTIABLE GUARDRAILS ACROSS ALL PHASES:
+  [x] ZERO edits to `server/**` (Express APIs, Neon queries, Bingo/Keno engines)
+  [x] ZERO edits to Bingo player flow (`BingoPage.tsx`, `BingoContext.tsx`)
+  [x] ZERO edits to Keno player flow (`KenoPage.tsx`, `KenoContext.tsx`)
+  [x] ZERO edits to Wallet/Deposit/Withdraw (`WalletContext`, `DepositPage`, `WithdrawPage`)
+  [x] ZERO edits to `<AdminProvider>` wrapping in `src/main.tsx`
+  [x] ZERO deployment to production (`main` branch untouched)
+
+--------------------------------------------------------------------------------
+PHASE 1 — CSS & Route Isolation + Enqu Stylesheet Foundation
+--------------------------------------------------------------------------------
+Goal: Prevent Admin CSS from ever leaking into player Bingo/Keno/Wallet views
+      and install the Enqu CSS foundation with zero build errors.
+
+Files Changed:
+  1. `src/main.tsx`:
+     - Remove ONLY `import './styles/admin.css';` from global root imports.
+     - Keep `<AdminProvider>`, `<BingoProvider>`, `<KenoProvider>` 100% intact
+       (needed by `DepositPage`, `WithdrawPage`, `LandingPage`, `BingoContext`).
+  2. `src/App.tsx`:
+     - Lazy-load `AdminPage`:
+       `const AdminPage = React.lazy(() => import('./pages/AdminPage.tsx').then(m => ({ default: m.AdminPage })));`
+     - Wrap `<AdminPage />` in `<React.Suspense fallback={null}>` so Admin JS
+       and `admin.css` ONLY load when `#admin` is opened.
+  3. `src/styles/`:
+     - Port `clone-this repo/src/styles/admin.css`, `admin-cartelas.css`, and
+       `admin-bot-engine.css` into `src/styles/`.
+     - Strip Sonic's missing `@import './admin-official-accounts.css';` (line 3)
+       so Vite CSS compilation never errors.
+     - Preserves all existing Lomi classes (`.fresh-cashier-desk-container`,
+       `.cashflow-analytics-wrapper`, etc.) underneath the new Enqu styles.
+
+Phase 1 Verification Gate:
+  - `npx.cmd tsc --noEmit` -> 0 errors
+  - `npm.cmd run build` -> separate lazy chunks for `AdminPage` & `KenoPage`
+  - Existing Bingo & Keno unit/guard tests pass
+  - Zero `server/**` or player UI changes (`git diff --stat`)
+  - Optional push to `origin staging` to verify player mini-app renders identical
+    and current Admin still unlocks & renders cleanly.
+
+--------------------------------------------------------------------------------
+PHASE 2 — Enqu Hierarchical Tree Sidebar & Responsive Admin Shell
+--------------------------------------------------------------------------------
+Goal: Upgrade Admin navigation to the exact Sonic Enqu Tree Sidebar shown in
+      the screenshot (`Dashboard`, `Player`, `Bingo Game`, `Keno Game`, `Bot`,
+      `Transaction`, `Telegram Bot & Ads`) with mobile drawer support and ZERO
+      dead/404 Sonic links.
+
+Files Changed:
+  1. `src/components/admin/AdminSidebar.tsx`:
+     - Port Enqu Tree Sidebar JSX (`enqu-sidebar tree-sidebar`, `├ └` branch
+       connectors, collapsible accordion groups, desktop collapse button).
+     - Rebrand `Sonic Bingo` / `SB` -> `Lomi Bingo` / `LB`.
+     - Include ONLY Lomi Bingo's 10 working backend-backed tabs:
+       * `[Lightning] Dashboard`                 -> `overview`
+       * `Player -> Player Accounts`             -> `users` (live count badge)
+       * `Bingo Game -> Cartelas [400]`          -> `cartelas`
+       * `Keno Game -> Keno Dashboard [Live]`    -> `keno-dashboard`
+       * `Keno Game -> Rounds & Tickets [Audit]` -> `keno-ledger`
+       * `Bot -> Bot Engine [0-50]`              -> `bot-engine`
+       * `Bot -> Bot Player Accounts [200]`      -> `bots`
+       * `Transaction -> Cash Flow & Revenue`    -> `cashflow`
+       * `Transaction -> Cashier Queue [Badge]`  -> `cashier`
+       * `Telegram Bot & Ads`                    -> `telegram-bot`
+       * Footer: `Log out` (`logoutAdmin()`) — omit unbacked Agents, Affiliates,
+         Jackpots, Official Accounts, and `Withdrawals Desk` routes.
+  2. `src/pages/AdminPage.tsx`:
+     - Add Enqu `admin-mobile-global-topbar` + slide-over drawer support (`< 1024px`).
+     - Enable `enqu-overview-mode` full-bleed layout on `#admin`.
+     - Replace `Sonic Bingo` mobile header text with `Lomi Bingo`.
+     - Remove overlapping `AdminBottomNav` on mobile since tree drawer replaces it.
+  3. `src/components/admin/AdminPINModal.tsx`:
+     - Keep PIN auth logic unchanged; ensure title shows `LOMI BINGO`.
+
+Phase 2 Verification Gate:
+  - `npx.cmd tsc --noEmit` -> 0 errors
+  - `npm.cmd run build` -> 0 errors
+  - Push to `origin staging`, test desktop collapse/expand + mobile drawer +
+    clicking all 10 tabs on `https://lomi-bingo-staging.onrender.com/#admin`
+    (zero console/network errors).
+
+--------------------------------------------------------------------------------
+PHASE 3 — Port Native Enqu Desks (Dashboard, 400 Cartelas, Bot Engine)
+--------------------------------------------------------------------------------
+Goal: Upgrade Dashboard Overview, Cartelas, and Bot Engine to Sonic's polished
+      Enqu cards/charts/grids while staying 100% compatible with Lomi Bingo's
+      state, 400-cartela pool, and Room 10 schedule rules.
+
+Files Changed:
+  1. `src/components/admin/DashboardOverview.tsx`:
+     - Port Sonic Enqu layout (`.enqu-dashboard-main`, `.top` header with date
+       pill, `.grid.g4` KPI cards with dark `.card.d` Revenue card, 7-day bar
+       chart `.bars`, 80/20 Game Allocation `.donut`, Recent Transactions table
+       with `Verify & credit` / `Reject` actions).
+     - CRITICAL SAFETY: Bind strictly to existing `lomi-bingo` `useAdmin()`
+       properties (`totalHouseProfit`, `todayHouseProfit`, `todayGamesPlayed`,
+       `userStats`, `users`, `transactions`, `approveAndReleaseTransaction`,
+       `rejectTransaction`). Derive 7-day activity bars cleanly from `transactions`.
+       Zero references to missing `totalAgentsCount` / `agentsList` / `weeklyRevenueData`.
+  2. `src/components/admin/CartelasDesk.tsx`:
+     - Port Sonic Enqu Grid/Table/Inspect Modal UI (`admin-cartelas.css`).
+     - Verified row-major 25-element `card.grid` compatibility with `generate400Cartelas()`.
+     - Lock range presets (`All`, `1–60`, ..., `361–400`), badges, and titles
+       strictly to **400 Cartelas** (`LB-0001`–`LB-0400`).
+  3. `src/context/AdminContext.tsx` & `src/components/admin/BotEngineControllerDesk.tsx`:
+     - Add additive optional fields `targetBots?: number; houseFee?: number;`
+       to `botTelemetry` TS interface in `AdminContext.tsx`.
+     - Port Sonic Enqu `BotEngineControllerDesk.tsx` (`admin-bot-engine.css`)
+       wired strictly to existing `useAdmin().botTelemetry` & `refreshBotConfig`.
+     - Zero changes to Room 10 0–50 hourly schedule or Rooms 20/50/100 isolation.
+
+Phase 3 Verification Gate:
+  - `npx.cmd tsc --noEmit` -> 0 errors
+  - `npm.cmd run build` -> 0 errors
+  - Run `test_night_zero_bot_waiting.ts`, `test_room10_hourly_schedule.ts`,
+    `test_phase3_dynamic_probability.ts` -> all pass
+  - Push to `origin staging`, inspect Dashboard, Cartelas (verify #1–#400), and
+    Bot Engine live on `https://lomi-bingo-staging.onrender.com/#admin`.
+
+--------------------------------------------------------------------------------
+PHASE 4 — Visual Alignment of Working Operational Desks (Zero API Changes)
+--------------------------------------------------------------------------------
+Goal: Give Players, Bot Accounts, Cash Flow, Cashier, Telegram Bot, and Keno
+      consistent Enqu top headers, sidebar reopen toggles, and clean spacing
+      WITHOUT modifying a single API endpoint, Telebirr/CBE modal, or socket call.
+
+Files Changed (Visual Shell Only — Zero Business Logic / API Changes):
+  1. `src/components/admin/PlayerAccountsDesk.tsx`
+     (keep `/api/admin/users`, search, pagination, segments, adjust/status modals)
+  2. `src/components/admin/BotAccountsDesk.tsx`
+     (keep `/api/admin/bot-users` & replenish action)
+  3. `src/components/admin/CashFlowAnalytics.tsx`
+     (keep existing financial metrics & commission calculations)
+  4. `src/components/admin/CashierDesk.tsx`
+     (keep Telebirr/CBE receipt image modal, SMS checks, `approveAndReleaseTransaction`,
+     and `rejectTransaction` untouched)
+  5. `src/components/admin/TelegramBotDesk.tsx`
+     (keep `/api/admin/telegram/*` webhook, commands, welcome message & ads broadcast)
+  6. `src/components/admin/KenoAdminDesk.tsx`
+     (ensure header & Rollout/Canary card align cleanly inside `enqu-overview-mode`)
+
+Phase 4 Verification Gate:
+  - `npx.cmd tsc --noEmit` -> 0 errors
+  - `npm.cmd run build` -> 0 errors
+  - Push to `origin staging`, verify every desk header, table scroll, filter,
+    and modal works cleanly on desktop + mobile.
+
+--------------------------------------------------------------------------------
+PHASE 5 — Full End-to-End Staging Regression Sign-Off
+--------------------------------------------------------------------------------
+Goal: Prove 100% safety across every game, wallet, and admin flow on Staging
+      before considering any production promotion.
+
+Checks:
+  1. `git diff --name-only` & `git diff main..staging -- server/` check confirming
+     zero unapproved backend/Bingo edits.
+  2. Run full automated suite (`test_keno_guards.ts`, `test_keno_rtp_guard.ts`,
+     `test_keno_neon_staging.ts`, `test_night_zero_bot_waiting.ts`,
+     `test_room10_hourly_schedule.ts`, `test_phase3_dynamic_probability.ts`).
+  3. Live Staging E2E walkthrough (`@LomibingoTestBot` + Staging Admin):
+     - Player submits deposit on Staging -> appears in Cashier Queue -> Admin
+       approves -> player wallet balance updates immediately.
+     - Player enters Bingo Room 10 & plays round normally.
+     - Player enters Fast Keno (Canary) -> places 2 ETB ticket -> round settles ->
+       balance updates -> ticket & round show in Rounds & Tickets audit ledger.
+================================================================================
