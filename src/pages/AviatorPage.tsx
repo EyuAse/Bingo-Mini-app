@@ -85,7 +85,9 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   const [phase, setPhase] = useState<Phase>('waiting');
   const [mult, setMult] = useState<number>(1.0);
   const [crashPoint, setCrashPoint] = useState<number>(1.0);
+  const [isConnecting, setIsConnecting] = useState<boolean>(true);
   const barFillRef = useRef<HTMLElement | null>(null);
+  const multNumRef = useRef<HTMLDivElement | null>(null);
   const [history, setHistory] = useState<number[]>([]);
   const [showHistModal, setShowHistModal] = useState<boolean>(false);
   const [panel2Collapsed, setPanel2Collapsed] = useState<boolean>(false);
@@ -97,6 +99,11 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   const [onlineCount, setOnlineCount] = useState<number>(0);
   const [allBets, setAllBets] = useState<FeedRow[]>([]);
   const [prevBets, setPrevBets] = useState<FeedRow[]>([]);
+  const [prevRoundMeta, setPrevRoundMeta] = useState<{ roundNumber: number | null; crashPoint: number | null }>({
+    roundNumber: null,
+    crashPoint: null
+  });
+  const [prevLoading, setPrevLoading] = useState<boolean>(false);
   const [totalBetsCount, setTotalBetsCount] = useState<number>(0);
   const [prevTotalBetsCount, setPrevTotalBetsCount] = useState<number>(0);
   const [totalWin, setTotalWin] = useState<number>(0);
@@ -331,6 +338,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
     const applyState = (state: any) => {
       if (!state) return;
+      setIsConnecting(false);
       const p: Phase = state.phase || 'waiting';
       setPhase(p);
       setMult(Number(state.multiplier || 1));
@@ -343,6 +351,9 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       if (typeof state.waitRemainingMs === 'number') {
         waitDurationRef.current = state.waitDurationMs || 6000;
         waitEndsAtRef.current = performance.now() + state.waitRemainingMs;
+      }
+      if (p === 'flying' && typeof state.elapsedMs === 'number') {
+        flyStartPerfRef.current = performance.now() - Math.max(0, state.elapsedMs);
       }
       if (Array.isArray(state.allBets)) setAllBets(state.allBets);
       if (Array.isArray(state.prevBets)) setPrevBets(state.prevBets);
@@ -369,7 +380,9 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       }
 
       if (p === 'flying') {
-        if (phaseRef.current !== 'flying') flyStartPerfRef.current = performance.now();
+        if (phaseRef.current !== 'flying' && typeof state.elapsedMs !== 'number') {
+          flyStartPerfRef.current = performance.now();
+        }
         startBgAudio();
       } else {
         stopBgAudio();
@@ -380,8 +393,11 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       }
     };
 
-    const onTick = (data: { multiplier: number }) => {
-      if (phaseRef.current !== 'flying') {
+    const onTick = (data: { multiplier: number; elapsedMs?: number }) => {
+      setIsConnecting(false);
+      if (typeof data.elapsedMs === 'number') {
+        flyStartPerfRef.current = performance.now() - Math.max(0, data.elapsedMs);
+      } else if (phaseRef.current !== 'flying') {
         flyStartPerfRef.current = performance.now();
       }
       setPhase('flying');
@@ -428,7 +444,18 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       refreshBalance();
     };
 
-    socket.emit('aviator:join', { token, userId: user?.id });
+    socket.emit('aviator:join', { token, userId: user?.id }, (ack: any) => {
+      if (ack?.state) applyState(ack.state);
+    });
+    // REST hydration fallback + timeout safeguard for "Connecting..." screen
+    apiClient.aviator
+      .getState()
+      .then((res) => {
+        if (res?.success && res.state) applyState(res.state);
+      })
+      .catch(() => {});
+    const connectFallbackTimer = setTimeout(() => setIsConnecting(false), 3500);
+
     socket.on('aviator:state', applyState);
     socket.on('aviator:tick', onTick);
     socket.on('aviator:crash', onCrash);
@@ -436,6 +463,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
     socket.on('aviator:player_cashed_out', onPlayerCashout);
 
     return () => {
+      clearTimeout(connectFallbackTimer);
       socket.emit('aviator:leave');
       socket.off('aviator:state', applyState);
       socket.off('aviator:tick', onTick);
@@ -444,6 +472,32 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       socket.off('aviator:player_cashed_out', onPlayerCashout);
     };
   }, [token, user?.id, startBgAudio, stopBgAudio, playSeg, showToast, refreshBalance, handleWaitingStart]);
+
+  // Load Previous Round real bets when switching to Previous tab
+  useEffect(() => {
+    if (tab !== 'prev') return;
+    let active = true;
+    setPrevLoading(true);
+    apiClient.aviator
+      .getPreviousBets()
+      .then((res) => {
+        if (!active || !res?.success) return;
+        setPrevBets(Array.isArray(res.bets) ? res.bets : []);
+        setPrevTotalBetsCount(Number(res.totalBetsCount || 0));
+        setPrevTotalWin(Number(res.totalWin || 0));
+        setPrevRoundMeta({
+          roundNumber: res.roundNumber ?? null,
+          crashPoint: res.crashPoint ?? null
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setPrevLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   // Load Top Bets when Top tab or filters change
   useEffect(() => {
@@ -529,59 +583,68 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
           lastFlightPosRef.current = { x: 104, y: h - 34, angle: -0.1 };
           drawPlane(104, h - 34, -0.1, 104);
         }
-      } else if (curPhase === 'flying' && animEnabledRef.current) {
-        const t = now / 1000;
+      } else if (curPhase === 'flying') {
         const flightElapsed = Math.max(0, (now - flyStartPerfRef.current) / 1000);
-        const climbProgress = Math.min(1, Math.max((curMult - 1) / 2.2, flightElapsed / 5.5));
-        const easeClimb = 1 - Math.pow(1 - climbProgress, 2.2);
-
-        // Smooth blend into continuous Spribe hovering/cruising oscillation once near top-right
-        const oscBlend = Math.min(1, Math.max(0, (climbProgress - 0.55) / 0.45));
-        const oscX = oscBlend * (Math.sin(t * 1.35) * 10 + Math.cos(t * 0.75) * 4);
-        const oscY = oscBlend * (Math.sin(t * 2.1) * 15 + Math.sin(t * 1.05) * 4);
-        const angle = -0.22 + oscBlend * Math.cos(t * 2.1) * 0.055;
-
-        const baseX = Math.min(82 + easeClimb * (w - 148), w - 58);
-        const baseY = Math.max(54, h - 26 - Math.pow(climbProgress, 0.85) * (h - 98));
-        const px = Math.min(w - 32, Math.max(60, baseX + oscX));
-        const py = Math.min(h - 24, Math.max(40, baseY + oscY));
-
-        lastFlightPosRef.current = { x: px, y: py, angle };
-
-        // Draw sky-speed axis dots along bottom X & left Y edges (classic Spribe speed cue)
-        const speedOffset = (now * 0.045) % 44;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-        for (let x = w - 20 - speedOffset; x > 18; x -= 44) {
-          ctx.beginPath();
-          ctx.arc(x, h - 7, 1.5, 0, Math.PI * 2);
-          ctx.fill();
+        // Smooth 60fps DOM multiplier interpolation between 120ms server ticks
+        const interpMult = Math.max(curMult, Math.exp(0.108 * flightElapsed) + 0.06 * flightElapsed);
+        if (multNumRef.current) {
+          multNumRef.current.textContent = `${interpMult.toFixed(2)}x`;
+          multNumRef.current.style.color =
+            interpMult >= 10 ? '#c017b4' : interpMult >= 2 ? '#913ef8' : '#fff';
         }
-        ctx.fillStyle = 'rgba(100, 190, 255, 0.55)';
-        for (let y = 18 + (speedOffset % 36); y < h - 16; y += 36) {
+        if (animEnabledRef.current) {
+          const t = now / 1000;
+          const climbProgress = Math.min(1, Math.max((interpMult - 1) / 2.2, flightElapsed / 5.5));
+          const easeClimb = 1 - Math.pow(1 - climbProgress, 2.2);
+
+          // Smooth blend into continuous Spribe hovering/cruising oscillation once near top-right
+          const oscBlend = Math.min(1, Math.max(0, (climbProgress - 0.55) / 0.45));
+          const oscX = oscBlend * (Math.sin(t * 1.35) * 10 + Math.cos(t * 0.75) * 4);
+          const oscY = oscBlend * (Math.sin(t * 2.1) * 15 + Math.sin(t * 1.05) * 4);
+          const angle = -0.22 + oscBlend * Math.cos(t * 2.1) * 0.055;
+
+          const baseX = Math.min(82 + easeClimb * (w - 148), w - 58);
+          const baseY = Math.max(54, h - 26 - Math.pow(climbProgress, 0.85) * (h - 98));
+          const px = Math.min(w - 32, Math.max(60, baseX + oscX));
+          const py = Math.min(h - 24, Math.max(40, baseY + oscY));
+
+          lastFlightPosRef.current = { x: px, y: py, angle };
+
+          // Draw sky-speed axis dots along bottom X & left Y edges (classic Spribe speed cue)
+          const speedOffset = (now * 0.045) % 44;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+          for (let x = w - 20 - speedOffset; x > 18; x -= 44) {
+            ctx.beginPath();
+            ctx.arc(x, h - 7, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = 'rgba(100, 190, 255, 0.55)';
+          for (let y = 18 + (speedOffset % 36); y < h - 16; y += 36) {
+            ctx.beginPath();
+            ctx.arc(9, y, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Shaded red area + curve trail synced cleanly to oscillating plane tail
+          const tailX = px - 14;
+          const tailY = py + 8;
           ctx.beginPath();
-          ctx.arc(9, y, 1.5, 0, Math.PI * 2);
+          ctx.moveTo(0, h);
+          ctx.quadraticCurveTo(tailX * 0.58, h - 4, tailX, tailY);
+          ctx.lineTo(tailX, h);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(208, 7, 30, .35)';
           ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(0, h);
+          ctx.quadraticCurveTo(tailX * 0.58, h - 4, tailX, tailY);
+          ctx.strokeStyle = '#e50539';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          drawPlane(px, py, angle, 92);
         }
-
-        // Shaded red area + curve trail synced cleanly to oscillating plane tail
-        const tailX = px - 14;
-        const tailY = py + 8;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        ctx.quadraticCurveTo(tailX * 0.58, h - 4, tailX, tailY);
-        ctx.lineTo(tailX, h);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(208, 7, 30, .35)';
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        ctx.quadraticCurveTo(tailX * 0.58, h - 4, tailX, tailY);
-        ctx.strokeStyle = '#e50539';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        drawPlane(px, py, angle, 92);
       } else if (curPhase === 'crashed' && animEnabledRef.current) {
         // Rapid top-right fly-away exit animation (~520ms) on crash
         const sinceCrash = now - flyAwayStartRef.current;
@@ -706,6 +769,13 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
   return (
     <div className="aviator-page">
+      {isConnecting && (
+        <div className="av-connecting-overlay">
+          <img className="logo-anim" alt="" src={AVIATOR_LOGO_ANIM} style={{ width: 54, height: 54 }} />
+          <div className="av-connecting-spin" />
+          <div className="av-connecting-txt">Connecting to Aviator...</div>
+        </div>
+      )}
       <div className="av-app">
         {toastMsg && <div className="av-toast">{toastMsg}</div>}
 
@@ -816,6 +886,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
           {phase !== 'waiting' && (
             <div
+              ref={phase === 'flying' ? multNumRef : null}
               className={`mult${phase === 'crashed' ? ' crash' : ''}`}
               style={{
                 color:
@@ -1119,6 +1190,15 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
             </div>
           )}
 
+          {tab === 'prev' && prevRoundMeta.roundNumber !== null && (
+            <div className="av-prev-meta">
+              <span>Round #{prevRoundMeta.roundNumber} Result</span>
+              <em className={multCls(prevRoundMeta.crashPoint || 1)}>
+                {(prevRoundMeta.crashPoint || 1).toFixed(2)}x
+              </em>
+            </div>
+          )}
+
           {tab !== 'top' && (
             <div className="sum">
               <div>
@@ -1205,9 +1285,13 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
                     );
                   })
                 )
+              ) : tab === 'prev' && prevLoading ? (
+                <div style={{ textAlign: 'center', color: '#888', fontSize: 13, padding: '18px 0' }}>
+                  Loading previous round bets...
+                </div>
               ) : activeFeed.length === 0 ? (
                 <div style={{ textAlign: 'center', color: '#777', fontSize: 13, padding: '18px 0' }}>
-                  {tab === 'prev' ? 'No bets in previous round' : 'No bets placed in this round yet'}
+                  {tab === 'prev' ? 'No bets recorded in previous rounds yet' : 'No bets placed in this round yet'}
                 </div>
               ) : (
                 activeFeed.slice(0, 40).map((b) => (

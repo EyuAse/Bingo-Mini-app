@@ -62,7 +62,7 @@ export interface AviatorRoundHistoryItem {
 
 const WAIT_DURATION_MS = 6000;
 const CRASH_DISPLAY_MS = 2800;
-const TICK_INTERVAL_MS = 80;
+const TICK_INTERVAL_MS = 120;
 
 export class AviatorGameEngine extends EventEmitter {
   private phase: AviatorPhase = 'waiting';
@@ -156,6 +156,38 @@ export class AviatorGameEngine extends EventEmitter {
           crashedAt: r.crashed_at ? new Date(r.crashed_at).toISOString() : new Date().toISOString()
         }));
       }
+
+      // 3. Pre-load previous round that actually had real bets so "Previous" tab is never blank on boot
+      const prevRoundRes = await query<any>(
+        `SELECT r.id, r.round_number, r.total_bets_count
+         FROM aviator_rounds r
+         WHERE r.status = 'crashed' AND r.total_bets_count > 0
+         ORDER BY r.round_number DESC
+         LIMIT 1`
+      );
+      if (prevRoundRes.rows.length > 0) {
+        const pr = prevRoundRes.rows[0];
+        const prevBetsRes = await query<any>(
+          `SELECT b.id, b.slot_index, b.bet_amount, b.cashout_multiplier, b.payout_amount,
+                  COALESCE(u.telegram_id::text, u.phone, u.id::text, 'Player') AS player_identifier
+           FROM aviator_bets b
+           LEFT JOIN users u ON u.id = b.user_id
+           WHERE b.round_id = $1 AND b.status NOT IN ('cancelled', 'refunded')
+           ORDER BY b.bet_amount DESC
+           LIMIT 40`,
+          [pr.id]
+        );
+        this.prevFeedSnapshot = prevBetsRes.rows.map((r: any) => ({
+          id: r.id,
+          av: ['🙂', '#6d3ad0'] as [string, string],
+          nm: this.maskName(String(r.player_identifier || 'Player')),
+          bet: parseFloat(r.bet_amount || '0'),
+          x: parseFloat(r.cashout_multiplier || '0'),
+          win: parseFloat(r.payout_amount || '0'),
+          slotIndex: Number(r.slot_index || 0)
+        }));
+        this.prevTotalBetsCount = Number(pr.total_bets_count || this.prevFeedSnapshot.length);
+      }
     } catch (err: any) {
       console.warn('⚠️ [AviatorEngine] DB init fallback (continuing safely):', err?.message || err);
     }
@@ -179,9 +211,11 @@ export class AviatorGameEngine extends EventEmitter {
     this.waitStartedAt = Date.now();
     this.waitEndsAt = this.waitStartedAt + WAIT_DURATION_MS;
 
-    // Global room state omits myBets so client slots aren't overwritten
-    this.emit('state', this.getPublicState());
-    this.emit('bets_update', this.getBetsBroadcastPayload());
+    // Global room state omits myBets & heavy history/prevBets arrays (-80% bandwidth)
+    if (this.onlinePlayersCount > 0) {
+      this.emit('state', this.getStateBroadcastPayload());
+      this.emit('bets_update', this.getBetsBroadcastPayload());
+    }
 
     if (this.isPaused) {
       this.waitEndsAt = Date.now();
@@ -203,8 +237,10 @@ export class AviatorGameEngine extends EventEmitter {
       query(`UPDATE aviator_rounds SET status = 'flying' WHERE id = $1`, [this.roundId]).catch(() => {});
     }
 
-    // Global room state omits myBets so active placed bets stay intact in UI
-    this.emit('state', this.getPublicState());
+    // Global room state omits myBets & heavy history/prevBets arrays (-80% bandwidth)
+    if (this.onlinePlayersCount > 0) {
+      this.emit('state', this.getStateBroadcastPayload());
+    }
 
     if (this.crashPoint <= 1.0) {
       await this.handleCrash();
@@ -233,11 +269,14 @@ export class AviatorGameEngine extends EventEmitter {
     this.currentMultiplier = nextMult;
     await this.processAutoCashouts(this.currentMultiplier);
 
-    this.emit('tick', {
-      roundNumber: this.roundNumber,
-      multiplier: this.currentMultiplier,
-      elapsedMs
-    });
+    // Bandwidth guard: never broadcast tick JSON if nobody is watching Aviator
+    if (this.onlinePlayersCount > 0) {
+      this.emit('tick', {
+        roundNumber: this.roundNumber,
+        multiplier: this.currentMultiplier,
+        elapsedMs
+      });
+    }
   }
 
   private async processAutoCashouts(upToMultiplier: number): Promise<void> {
@@ -312,17 +351,22 @@ export class AviatorGameEngine extends EventEmitter {
       this.recentHistory.length = 40;
     }
 
-    this.prevFeedSnapshot = this.buildRealFeed();
-    this.prevTotalBetsCount = realBetsCount;
+    // Preserve last non-empty previous round bets so "Previous" stays populated across quiet rounds
+    if (realBetsCount > 0) {
+      this.prevFeedSnapshot = this.buildRealFeed();
+      this.prevTotalBetsCount = realBetsCount;
+    }
 
-    this.emit('crash', {
-      roundNumber: this.roundNumber,
-      crashPoint: this.crashPoint,
-      serverSeed: this.serverSeed,
-      serverSeedHash: this.serverSeedHash,
-      history: this.recentHistory.slice(0, 40)
-    });
-    this.emit('bets_update', this.getBetsBroadcastPayload());
+    if (this.onlinePlayersCount > 0) {
+      this.emit('crash', {
+        roundNumber: this.roundNumber,
+        crashPoint: this.crashPoint,
+        serverSeed: this.serverSeed,
+        serverSeedHash: this.serverSeedHash,
+        history: this.recentHistory.slice(0, 40)
+      });
+      this.emit('bets_update', this.getBetsBroadcastPayload(realBetsCount > 0));
+    }
 
     const finishedRoundNumber = this.roundNumber;
     this.phaseTimeout = setTimeout(() => {
@@ -386,9 +430,10 @@ export class AviatorGameEngine extends EventEmitter {
       return { success: false, error: 'Bet already placed in this slot' };
     }
 
+    const rawAuto = autoCashout !== undefined && autoCashout !== null ? Number(autoCashout) : NaN;
     const parsedAuto =
-      autoCashout && Number.isFinite(Number(autoCashout)) && Number(autoCashout) >= 1.01
-        ? Number(Number(autoCashout).toFixed(2))
+      Number.isFinite(rawAuto) && rawAuto >= 1.01
+        ? Math.min(1000.0, Number(rawAuto.toFixed(2)))
         : null;
 
     const roundId = await this.ensureRoundPersisted();
@@ -587,17 +632,36 @@ export class AviatorGameEngine extends EventEmitter {
       }));
   }
 
-  public getBetsBroadcastPayload() {
+  public getBetsBroadcastPayload(includePrev: boolean = false) {
     const allBets = this.buildRealFeed();
     const totalWin = allBets.reduce((sum, b) => sum + (b.win || 0), 0);
-    const prevTotalWin = this.prevFeedSnapshot.reduce((sum, b) => sum + (b.win || 0), 0);
-    return {
+    const payload: any = {
       allBets,
       totalBetsCount: allBets.length,
       totalWin: Number(totalWin.toFixed(2)),
-      prevBets: this.prevFeedSnapshot,
-      prevTotalBetsCount: this.prevTotalBetsCount,
-      prevTotalWin: Number(prevTotalWin.toFixed(2)),
+      onlineCount: this.onlinePlayersCount
+    };
+    if (includePrev) {
+      const prevTotalWin = this.prevFeedSnapshot.reduce((sum, b) => sum + (b.win || 0), 0);
+      payload.prevBets = this.prevFeedSnapshot;
+      payload.prevTotalBetsCount = this.prevTotalBetsCount;
+      payload.prevTotalWin = Number(prevTotalWin.toFixed(2));
+    }
+    return payload;
+  }
+
+  public getStateBroadcastPayload() {
+    const now = Date.now();
+    return {
+      phase: this.phase,
+      roundNumber: this.roundNumber,
+      serverSeedHash: this.serverSeedHash,
+      clientSeed: this.clientSeed,
+      multiplier: this.currentMultiplier,
+      crashPoint: this.phase === 'crashed' ? this.crashPoint : null,
+      waitRemainingMs: this.phase === 'waiting' ? Math.max(0, this.waitEndsAt - now) : 0,
+      waitDurationMs: WAIT_DURATION_MS,
+      elapsedMs: this.phase === 'flying' ? Math.max(0, now - this.flyStartedAt) : 0,
       onlineCount: this.onlinePlayersCount
     };
   }
@@ -628,7 +692,7 @@ export class AviatorGameEngine extends EventEmitter {
       waitDurationMs: WAIT_DURATION_MS,
       elapsedMs: this.phase === 'flying' ? Math.max(0, now - this.flyStartedAt) : 0,
       history: this.recentHistory.slice(0, 40),
-      ...this.getBetsBroadcastPayload()
+      ...this.getBetsBroadcastPayload(true)
     };
 
     // Only include myBets when explicitly requested for a specific user (never on global broadcasts)

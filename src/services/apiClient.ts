@@ -1267,6 +1267,18 @@ export const apiClient = {
       return handleResponse<{ success: boolean; history: any[] }>(res);
     },
 
+    async getPreviousBets() {
+      const res = await fetch(`${API_BASE}/aviator/previous-bets`);
+      return handleResponse<{
+        success: boolean;
+        roundNumber: number | null;
+        crashPoint: number | null;
+        totalBetsCount: number;
+        totalWin: number;
+        bets: any[];
+      }>(res);
+    },
+
     async getMyBets(limit: number = 10, offset: number = 0) {
       const res = await fetch(`${API_BASE}/aviator/my-bets?limit=${limit}&offset=${offset}`, {
         headers: { ...getAuthHeader() }

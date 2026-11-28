@@ -60,6 +60,68 @@ router.get('/history', (_req, res) => {
   return res.json({ success: true, history: aviatorEngine.getRecentHistory() });
 });
 
+router.get('/previous-bets', async (_req, res) => {
+  try {
+    const roundRes = await query<any>(
+      `SELECT id, round_number, crash_point, total_bets_count, total_wagered, total_payout, crashed_at
+       FROM aviator_rounds
+       WHERE status = 'crashed' AND total_bets_count > 0
+       ORDER BY round_number DESC
+       LIMIT 1`
+    );
+
+    if (roundRes.rows.length === 0) {
+      return res.json({
+        success: true,
+        roundNumber: null,
+        crashPoint: null,
+        totalBetsCount: 0,
+        totalWin: 0,
+        bets: []
+      });
+    }
+
+    const r = roundRes.rows[0];
+    const betsRes = await query<any>(
+      `SELECT b.id, b.slot_index, b.bet_amount, b.cashout_multiplier, b.payout_amount, b.status,
+              COALESCE(u.telegram_id::text, u.phone, u.id::text, 'Player') AS player_identifier
+       FROM aviator_bets b
+       LEFT JOIN users u ON u.id = b.user_id
+       WHERE b.round_id = $1 AND b.status NOT IN ('cancelled', 'refunded')
+       ORDER BY b.bet_amount DESC
+       LIMIT 40`,
+      [r.id]
+    );
+
+    const bets = betsRes.rows.map((row: any) => {
+      const rawId = String(row.player_identifier || 'Player').replace(/\D/g, '') || String(row.player_identifier || 'Player');
+      const masked = rawId.length >= 2 ? `${rawId.slice(0, 1)}***${rawId.slice(-1)}` : `${rawId}***`;
+      return {
+        id: row.id,
+        av: ['🙂', '#6d3ad0'] as [string, string],
+        nm: masked,
+        bet: parseFloat(row.bet_amount || '0'),
+        x: parseFloat(row.cashout_multiplier || '0'),
+        win: parseFloat(row.payout_amount || '0'),
+        slotIndex: Number(row.slot_index || 0)
+      };
+    });
+
+    return res.json({
+      success: true,
+      roundNumber: Number(r.round_number),
+      crashPoint: parseFloat(r.crash_point || '0'),
+      totalBetsCount: Number(r.total_bets_count || bets.length),
+      totalWin: parseFloat(r.total_payout || '0'),
+      crashedAt: r.crashed_at,
+      bets
+    });
+  } catch (err: any) {
+    console.error('❌ [API /aviator/previous-bets Error]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Failed to load previous round bets' });
+  }
+});
+
 router.get('/my-bets', async (req, res) => {
   try {
     const authUser = getOptionalAuthUser(req.headers.authorization);

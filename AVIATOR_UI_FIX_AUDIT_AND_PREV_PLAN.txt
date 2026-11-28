@@ -1,0 +1,34 @@
+================================================================================
+AUDITED ZERO-IMPACT PLAN: ADMIN STYLING, PREVIOUS TAB, LOADING, BANDWIDTH & SECURITY
+================================================================================
+
+STRICT ZERO-IMPACT ISOLATION AUDIT (0 EDITS TO PROTECTED DOMAINS):
+- Bingo (BingoGameEngine, ethiopianBotRoster, cartelaGenerator, gameSocket, BingoPage, bingo.css): 0 EDITS
+- Keno (KenoGameEngine, keno.ts, kenoSocket, admin_keno, KenoPage, keno.css, KenoAdminDesk, keno-admin.css): 0 EDITS
+- Wallets/Cashier (PostgresWalletAdapter, AviatorWalletAdapter, WalletContext, wallet.ts, auth.ts, WalletPage): 0 EDITS
+- Existing Admin Desks (admin.ts, cashflow, rewards, DashboardOverview, CashierDesk, Bonus*, AllGamesHistory): 0 EDITS
+- Database Schema (aviator_rounds, aviator_bets, game_feature_flags, users, wallets): 0 DDL CHANGES
+
+VERIFIED CLASS NAMES IN src/styles/keno-admin.css:
+  .keno-admin-scope, .top, h1, .pillbox, .grid.g4, .card, .card.d,
+  .lab, .val, .tr, .up, .dn, .wrap, table, th, td, .tabs, .tabs button(.on),
+  .enqu-btn-secondary, button.k, .enqu-panel-input, .b, .b.ok
+
+3 SAFE PHASES:
+- PHASE 1 (Backend Previous Tab, Bandwidth Slimming & Socket Security):
+  * AviatorGameEngine.ts: keep last non-empty prevFeedSnapshot, skip tick emit when
+    onlinePlayersCount === 0, 120ms tick interval, omit history/prevBets from routine broadcasts.
+  * aviatorSocket.ts: require verified JWT for myBets on join, 250ms per-slot action cooldown.
+  * aviator.ts: add GET /api/aviator/previous-bets.
+  * Verify: tsc --noEmit + test_aviator_guards.ts.
+
+- PHASE 2 (Frontend "Connecting..." Loader, Previous DB Fetch & 60fps Interpolation):
+  * apiClient.ts (getPreviousBets), App.tsx (Aviator Suspense fallback only),
+    aviator.css, AviatorPage.tsx (Connecting overlay, Previous DB fetch, multNumRef DOM sync).
+  * Verify: tsc --noEmit + npm.cmd run build.
+
+- PHASE 3 (Fix AviatorAdminDesk.tsx CSS Classes + Full Audit & Staging Deploy):
+  * Rewrite AviatorAdminDesk.tsx to exact .keno-admin-scope classes + 15s visibilityState poll.
+  * Verify git diff (0 protected files modified), tsc, build, all 6 test suites,
+    push to staging, and verify live on https://lomi-bingo-staging.onrender.com.
+================================================================================

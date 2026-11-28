@@ -83,7 +83,7 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
         }
       }
     } catch (err: any) {
-      showToast(err.message || 'Failed to load Aviator overview');
+      showToast(err?.message || 'Failed to load Aviator overview');
     } finally {
       setIsLoadingOverview(false);
     }
@@ -116,7 +116,7 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
         }
       }
     } catch (err: any) {
-      showToast(err.message || 'Failed to load Aviator ledger');
+      showToast(err?.message || 'Failed to load Aviator ledger');
     } finally {
       setIsLoadingLedger(false);
     }
@@ -125,8 +125,9 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
   useEffect(() => {
     loadOverview(period, true);
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadOverview(period, false);
-    }, 5000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [period, loadOverview]);
 
@@ -137,6 +138,7 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
   }, [view, loadLedger]);
 
   const handleTogglePause = async () => {
+    if (isTogglingPause) return;
     setIsTogglingPause(true);
     try {
       const nextPaused = !snapshot?.isPaused;
@@ -146,13 +148,14 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
         showToast(res.isPaused ? '⏸️ Aviator paused between rounds' : '▶️ Aviator resumed');
       }
     } catch (err: any) {
-      showToast(err.message || 'Failed to toggle pause');
+      showToast(err?.message || 'Failed to toggle pause');
     } finally {
       setIsTogglingPause(false);
     }
   };
 
   const handleSaveFlag = async () => {
+    if (isSavingFlag) return;
     setIsSavingFlag(true);
     try {
       const allowedList = allowedIdsInput
@@ -171,304 +174,317 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
         showToast('✅ Aviator limits & rollout settings saved');
       }
     } catch (err: any) {
-      showToast(err.message || 'Failed to save Aviator settings');
+      showToast(err?.message || 'Failed to save Aviator settings');
     } finally {
       setIsSavingFlag(false);
     }
   };
 
-  const ggrPositive = (kpis?.netProfitLoss ?? 0) >= 0;
+  const netPL = Number(kpis?.netProfitLoss || 0);
+  const isProfit = netPL >= 0;
 
   return (
-    <div className="enqu-desk keno-admin-desk">
-      {/* Top Toolbar */}
-      <div className="keno-admin-header">
-        <div className="keno-admin-title-row">
+    <div className="keno-admin-scope">
+      <div className="top" style={{ flexWrap: 'wrap', gap: '10px' }}>
+        {isSidebarCollapsed && (
           <button
             type="button"
-            className="enqu-hamburger-btn mobile-only"
+            className="btn-chatgpt-toggle"
             onClick={toggleSidebar}
-            title={isSidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
+            title="Open sidebar"
           >
-            ☰
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              <line x1="9" y1="3" x2="9" y2="21" />
+            </svg>
           </button>
-          <div>
-            <h2 className="keno-admin-h2">
-              {view === 'dashboard' ? '✈️ Aviator Backoffice · Live Monitor & GGR' : '🚀 Aviator Audit Ledger · Rounds & Bets'}
-            </h2>
-            <p className="keno-admin-sub">
-              Server-authoritative crash telemetry, GGR/RTP compliance, exposure limits, and Provably Fair round verification.
-            </p>
-          </div>
-        </div>
+        )}
+        <h1>{view === 'dashboard' ? '✈️ Aviator Dashboard' : '🚀 Aviator Rounds & Bets'}</h1>
 
-        <div className="keno-admin-actions">
-          {view === 'dashboard' && (
-            <div className="keno-period-pills">
-              {([
-                ['today', 'Today'],
-                ['yesterday', 'Yesterday'],
-                ['week', '7D'],
-                ['month', '30D'],
-                ['all', 'All']
-              ] as const).map(([pKey, label]) => (
+        <span className="pillbox">
+          {snapshot?.isPaused
+            ? '⏸️ Paused Between Rounds'
+            : `🟢 Live · Round #${snapshot?.roundNumber ?? '—'} (${String(snapshot?.phase || 'waiting').toUpperCase()} · ${Number(snapshot?.currentMultiplier ?? 1).toFixed(2)}x)`}
+        </span>
+
+        {view === 'dashboard' && (
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="tabs" style={{ margin: 0 }}>
+              {(
+                [
+                  ['today', 'Today'],
+                  ['yesterday', 'Yesterday'],
+                  ['week', '7D'],
+                  ['month', '30D'],
+                  ['all', 'All']
+                ] as Array<[PeriodType, string]>
+              ).map(([pKey, pLabel]) => (
                 <button
                   key={pKey}
                   type="button"
-                  className={`keno-pill-btn${period === pKey ? ' active' : ''}`}
+                  className={period === pKey ? 'on' : ''}
                   onClick={() => setPeriod(pKey)}
                 >
-                  {label}
+                  {pLabel}
                 </button>
               ))}
             </div>
-          )}
-
-          {onNavigateView && (
-            <button
-              type="button"
-              className="keno-btn-outline"
-              onClick={() => onNavigateView(view === 'dashboard' ? 'aviator-ledger' : 'aviator-dashboard')}
-            >
-              {view === 'dashboard' ? '🚀 Open Rounds & Bets Ledger' : '✈️ Back to Aviator Dashboard'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {view === 'dashboard' && (
-        <>
-          {/* 1. Live Engine & Exposure Monitor */}
-          <div className="keno-live-banner">
-            <div className="keno-live-left">
-              <div className="keno-live-badge">
-                <span className={`keno-dot ${snapshot?.isPaused ? 'paused' : 'live'}`} />
-                {snapshot?.isPaused ? 'PAUSED BETWEEN ROUNDS' : `LIVE · ${String(snapshot?.phase || 'waiting').toUpperCase()}`}
-              </div>
-              <div className="keno-live-meta">
-                <span>Round <strong>#{snapshot?.roundNumber ?? '—'}</strong></span>
-                <span>Mult: <strong>{Number(snapshot?.currentMultiplier ?? 1).toFixed(2)}x</strong></span>
-                <span>Online: <strong>{snapshot?.onlinePlayers ?? 0}</strong></span>
-                <span>Active Bets: <strong>{snapshot?.activeBetsCount ?? 0}</strong> ({fmtETB(snapshot?.totalActiveStakedETB ?? 0)} ETB)</span>
-                <span>Live Exposure: <strong style={{ color: '#f59e0b' }}>{fmtETB(snapshot?.liveExposureETB ?? 0)} ETB</strong></span>
-                <span>Target RTP: <strong>{snapshot?.theoreticalRtpPercent ?? 96.5}%</strong></span>
-              </div>
-            </div>
 
             <button
               type="button"
-              className={`keno-pause-btn${snapshot?.isPaused ? ' resume' : ''}`}
+              className={snapshot?.isPaused ? 'k' : 'enqu-btn-secondary'}
               disabled={isTogglingPause}
               onClick={handleTogglePause}
             >
-              {isTogglingPause ? 'Updating...' : snapshot?.isPaused ? '▶ Resume Rounds' : '⏸ Pause Engine'}
+              {isTogglingPause
+                ? 'Updating...'
+                : snapshot?.isPaused
+                  ? '▶ Resume Aviator'
+                  : '⏸ Pause Aviator'}
             </button>
           </div>
+        )}
 
-          {/* 2. Industry Financial KPIs */}
-          {isLoadingOverview && !kpis ? (
-            <div className="keno-loading">Loading Aviator financial telemetry...</div>
-          ) : (
-            <div className="keno-kpi-grid">
-              <div className="keno-kpi-card">
-                <div className="keno-kpi-label">Net GGR / House Profit</div>
-                <div className={`keno-kpi-val ${ggrPositive ? 'pos' : 'neg'}`}>
-                  {ggrPositive ? '+' : ''}{fmtETB(kpis?.netProfitLoss ?? 0)} ETB
-                </div>
-                <div className="keno-kpi-sub">House Hold Margin: {kpis?.holdPercent ?? 0}%</div>
-              </div>
+        {view === 'ledger' && onNavigateView && (
+          <button
+            type="button"
+            className="enqu-btn-secondary"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => onNavigateView('aviator-dashboard')}
+          >
+            ← Aviator Dashboard
+          </button>
+        )}
+      </div>
 
-              <div className="keno-kpi-card">
-                <div className="keno-kpi-label">Actual RTP vs Theoretical</div>
-                <div className="keno-kpi-val">
-                  {kpis?.actualRtpPercent ?? 0}% <small style={{ fontSize: 13, color: '#64748b' }}>/ 96.5%</small>
-                </div>
-                <div className="keno-kpi-sub">Cashout Rate: {kpis?.cashoutRatePercent ?? 0}% ({fmtInt(kpis?.cashedOutCount ?? 0)} won)</div>
-              </div>
-
-              <div className="keno-kpi-card">
-                <div className="keno-kpi-label">Total Turnover (Handle)</div>
-                <div className="keno-kpi-val">{fmtETB(kpis?.totalTurnover ?? 0)} ETB</div>
-                <div className="keno-kpi-sub">
-                  Cash: {fmtETB(kpis?.cashTurnover ?? 0)} · Bonus: {fmtETB(kpis?.bonusTurnover ?? 0)}
+      {view === 'dashboard' ? (
+        <>
+          {/* Rollout, Bet Limits & Exposure Control Card */}
+          <div className="card" style={{ marginBottom: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>🛡️ Rollout Switch, Bet Limits &amp; Max Exposure Guard</h3>
+                <div className="tr">
+                  Online Players: <b>{fmtInt(snapshot?.onlinePlayers || 0)}</b> · Active Bets: <b>{fmtInt(snapshot?.activeBetsCount || 0)}</b> (ETB {fmtETB(snapshot?.totalActiveStakedETB || 0)}) · Live Exposure: <b style={{ color: '#d97706' }}>ETB {fmtETB(snapshot?.liveExposureETB || 0)}</b> · Target RTP: <b>{snapshot?.theoreticalRtpPercent ?? 96.5}%</b>
                 </div>
               </div>
-
-              <div className="keno-kpi-card">
-                <div className="keno-kpi-label">Total Player Payouts</div>
-                <div className="keno-kpi-val">{fmtETB(kpis?.totalPayouts ?? 0)} ETB</div>
-                <div className="keno-kpi-sub">
-                  Unique Players: {fmtInt(kpis?.uniquePlayersCount ?? 0)} · Bets: {fmtInt(kpis?.betsCount ?? 0)}
-                </div>
-              </div>
-
-              <div className="keno-kpi-card">
-                <div className="keno-kpi-label">Peak Win &amp; Multiplier</div>
-                <div className="keno-kpi-val">{fmtETB(kpis?.maxSingleWin ?? 0)} ETB</div>
-                <div className="keno-kpi-sub">
-                  Max Cashout: {kpis?.maxCashoutMult ?? 0}x · Max Crash: {kpis?.maxCrashPoint ?? 0}x
-                </div>
-              </div>
-
-              <div className="keno-kpi-card">
-                <div className="keno-kpi-label">Round Averages</div>
-                <div className="keno-kpi-val">{fmtInt(kpis?.roundsSettled ?? 0)} Rounds</div>
-                <div className="keno-kpi-sub">
-                  Avg Crash: {kpis?.avgCrashPoint ?? 0}x · Avg Cashout: {kpis?.avgCashoutMult ?? 0}x
-                </div>
-              </div>
+              <span className="b ok">{flagStatus.toUpperCase()} · {rolloutPercent}%</span>
             </div>
-          )}
 
-          {/* 3. Feature Flag, Rollout & Exposure Limits */}
-          <div className="keno-card">
-            <div className="keno-card-hd">
-              <h3>🛡️ Rollout Switch, Bet Limits &amp; Max Exposure Guard</h3>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                className="enqu-panel-input"
+                value={flagStatus}
+                onChange={(e) => setFlagStatus(e.target.value as FlagStatus)}
+              >
+                <option value="enabled">Enabled (Live)</option>
+                <option value="canary">Canary (Allowlisted IDs Only)</option>
+                <option value="maintenance">Maintenance (Paused)</option>
+                <option value="disabled">Disabled (Hidden)</option>
+              </select>
+
+              <input
+                type="number"
+                min={0}
+                max={100}
+                className="enqu-panel-input"
+                style={{ width: '90px' }}
+                value={rolloutPercent}
+                onChange={(e) => setRolloutPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                title="Rollout Percentage (0-100)"
+              />
+
+              <input
+                type="number"
+                min={1}
+                className="enqu-panel-input"
+                style={{ width: '100px' }}
+                value={minBet}
+                onChange={(e) => setMinBet(Math.max(1, Number(e.target.value) || 1))}
+                title="Minimum Bet (ETB)"
+                placeholder="Min ETB"
+              />
+
+              <input
+                type="number"
+                min={1}
+                className="enqu-panel-input"
+                style={{ width: '115px' }}
+                value={maxBet}
+                onChange={(e) => setMaxBet(Math.max(1, Number(e.target.value) || 10000))}
+                title="Maximum Bet (ETB)"
+                placeholder="Max ETB"
+              />
+
+              <input
+                type="number"
+                min={100}
+                className="enqu-panel-input"
+                style={{ width: '130px' }}
+                value={maxPayoutCap}
+                onChange={(e) => setMaxPayoutCap(Math.max(100, Number(e.target.value) || 100000))}
+                title="Max Win Cap Per Bet (ETB)"
+                placeholder="Max Win Cap"
+              />
+
+              <input
+                type="text"
+                className="enqu-panel-input"
+                style={{ flex: '1 1 200px' }}
+                placeholder="Canary Allowed IDs (comma separated)..."
+                value={allowedIdsInput}
+                onChange={(e) => setAllowedIdsInput(e.target.value)}
+              />
+
               <button
                 type="button"
-                className="keno-btn-primary"
+                className="k"
                 disabled={isSavingFlag}
                 onClick={handleSaveFlag}
               >
                 {isSavingFlag ? 'Saving...' : 'Save Settings'}
               </button>
             </div>
-            <div className="keno-flag-grid">
-              <label className="keno-field">
-                <span>Visibility / Status</span>
-                <select value={flagStatus} onChange={(e) => setFlagStatus(e.target.value as FlagStatus)}>
-                  <option value="enabled">Enabled (Live)</option>
-                  <option value="canary">Canary (Allowlist Only)</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="disabled">Disabled (Hidden)</option>
-                </select>
-              </label>
+          </div>
 
-              <label className="keno-field">
-                <span>Rollout %</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={rolloutPercent}
-                  onChange={(e) => setRolloutPercent(Number(e.target.value))}
-                />
-              </label>
+          {/* 4 Industry Financial KPIs */}
+          <div className="grid g4">
+            <div className="card d">
+              <div className="lab">House Net GGR / Profit</div>
+              <div className="val" style={{ color: isProfit ? '#4ade80' : '#f87171' }}>
+                {isProfit ? '+' : '-'}ETB {fmtETB(Math.abs(netPL))}
+              </div>
+              <div className="tr">
+                <span className={isProfit ? 'up' : 'dn'}>
+                  {isProfit ? 'Profit' : 'Loss'} ({Number(kpis?.holdPercent || 0).toFixed(2)}% hold)
+                </span>
+              </div>
+            </div>
 
-              <label className="keno-field">
-                <span>Min Bet (ETB)</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={minBet}
-                  onChange={(e) => setMinBet(Number(e.target.value))}
-                />
-              </label>
+            <div className="card">
+              <div className="lab">Players &amp; Win Rate</div>
+              <div className="val">{fmtInt(kpis?.uniquePlayersCount || 0)} Players</div>
+              <div className="tr">
+                <span className="up">{fmtInt(kpis?.betsCount || 0)} bets</span>
+                {' · '}
+                {fmtInt(kpis?.cashedOutCount || 0)}W / {fmtInt(kpis?.lostBetsCount || 0)}L ({kpis?.cashoutRatePercent ?? 0}%)
+              </div>
+            </div>
 
-              <label className="keno-field">
-                <span>Max Bet (ETB)</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={maxBet}
-                  onChange={(e) => setMaxBet(Number(e.target.value))}
-                />
-              </label>
+            <div className="card">
+              <div className="lab">Total Turnover (Handle)</div>
+              <div className="val">ETB {fmtETB(kpis?.totalTurnover || 0)}</div>
+              <div className="tr">
+                Cash: ETB {fmtETB(kpis?.cashTurnover || 0)} · Bonus: ETB {fmtETB(kpis?.bonusTurnover || 0)}
+              </div>
+            </div>
 
-              <label className="keno-field">
-                <span>Max Payout Cap / Bet (ETB)</span>
-                <input
-                  type="number"
-                  min={100}
-                  value={maxPayoutCap}
-                  onChange={(e) => setMaxPayoutCap(Number(e.target.value))}
-                />
-              </label>
-
-              <label className="keno-field" style={{ gridColumn: '1 / -1' }}>
-                <span>Canary Allowlist (User IDs / Telegram IDs comma-separated)</span>
-                <input
-                  value={allowedIdsInput}
-                  placeholder="e.g. 123456789, uuid..."
-                  onChange={(e) => setAllowedIdsInput(e.target.value)}
-                />
-              </label>
+            <div className="card">
+              <div className="lab">Player Payouts &amp; RTP</div>
+              <div className="val">ETB {fmtETB(kpis?.totalPayouts || 0)}</div>
+              <div className="tr">
+                Actual RTP: <b>{Number(kpis?.actualRtpPercent || 0).toFixed(2)}%</b> / 96.5% · Max Win: ETB {fmtETB(kpis?.maxSingleWin || 0)}
+              </div>
             </div>
           </div>
 
-          {/* 4. Recent Settled Rounds Table */}
-          <div className="keno-card">
-            <div className="keno-card-hd">
-              <h3>📜 Recent Settled Aviator Rounds ({recentRounds.length})</h3>
+          {/* Recent Settled Rounds Table */}
+          <div className="card" style={{ marginTop: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Recent Settled Aviator Rounds ({recentRounds.length})</h3>
+                <div className="tr" style={{ marginTop: '3px' }}>
+                  Rounds Settled: <b>{fmtInt(kpis?.roundsSettled || 0)}</b> · Avg Crash: <b>{kpis?.avgCrashPoint ?? 0}x</b> · Max Crash: <b>{kpis?.maxCrashPoint ?? 0}x</b> · Max Cashout: <b>{kpis?.maxCashoutMult ?? 0}x</b>
+                </div>
+              </div>
+              {onNavigateView && (
+                <button
+                  type="button"
+                  className="enqu-btn-secondary"
+                  onClick={() => onNavigateView('aviator-ledger')}
+                >
+                  Open Full Rounds &amp; Bets Ledger →
+                </button>
+              )}
             </div>
-            <div className="keno-table-wrap">
-              <table className="keno-table">
+
+            <div className="wrap">
+              <table>
                 <thead>
                   <tr>
-                    <th>Round #</th>
+                    <th>Round</th>
                     <th>Crash Point</th>
-                    <th>Bets</th>
                     <th>Players</th>
-                    <th>Wagered (ETB)</th>
-                    <th>Payout (ETB)</th>
+                    <th>Bets</th>
+                    <th>Total Wagered</th>
+                    <th>Player Payout</th>
                     <th>Net GGR</th>
-                    <th>Settled</th>
+                    <th>Settled At</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recentRounds.length === 0 ? (
+                  {isLoadingOverview && recentRounds.length === 0 ? (
                     <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
-                        No rounds settled in this period yet.
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '18px', color: 'var(--mute)' }}>
+                        Loading Aviator analytics...
+                      </td>
+                    </tr>
+                  ) : recentRounds.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '18px', color: 'var(--mute)' }}>
+                        No settled Aviator rounds in this period yet.
                       </td>
                     </tr>
                   ) : (
-                    recentRounds.map((r) => (
-                      <tr key={r.roundNumber}>
-                        <td><strong>#{r.roundNumber}</strong></td>
-                        <td><span className="keno-badge info">{Number(r.crashPoint).toFixed(2)}x</span></td>
-                        <td>{r.betsCount}</td>
-                        <td>{r.uniquePlayers}</td>
-                        <td>{fmtETB(r.totalWagered)}</td>
-                        <td>{fmtETB(r.totalPayout)}</td>
-                        <td style={{ color: r.profitLoss >= 0 ? '#16a34a' : '#dc2626', fontWeight: 700 }}>
-                          {r.profitLoss >= 0 ? '+' : ''}{fmtETB(r.profitLoss)}
-                        </td>
-                        <td>{fmtTime(r.crashedAt)}</td>
-                      </tr>
-                    ))
+                    recentRounds.map((r) => {
+                      const pl = Number(r.profitLoss || 0);
+                      return (
+                        <tr key={r.roundNumber}>
+                          <td><b>#{r.roundNumber}</b></td>
+                          <td><span className="b">{Number(r.crashPoint).toFixed(2)}x</span></td>
+                          <td>{fmtInt(r.uniquePlayers)}</td>
+                          <td>{fmtInt(r.betsCount)}</td>
+                          <td>ETB {fmtETB(r.totalWagered)}</td>
+                          <td>ETB {fmtETB(r.totalPayout)}</td>
+                          <td style={{ fontWeight: 700, color: pl >= 0 ? '#16a34a' : '#dc2626' }}>
+                            {pl >= 0 ? '+' : '-'}ETB {fmtETB(Math.abs(pl))}
+                          </td>
+                          <td style={{ fontSize: '12px', color: 'var(--mute)' }}>{fmtTime(r.crashedAt)}</td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           </div>
         </>
-      )}
-
-      {view === 'ledger' && (
-        <div className="keno-card">
-          <div className="keno-ledger-bar">
-            <div className="keno-period-pills">
+      ) : (
+        <div className="card">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+            <div className="tabs" style={{ margin: 0 }}>
               <button
                 type="button"
-                className={`keno-pill-btn${ledgerTab === 'bets' ? ' active' : ''}`}
+                className={ledgerTab === 'bets' ? 'on' : ''}
                 onClick={() => setLedgerTab('bets')}
               >
                 🎟️ Individual Bet Logs
               </button>
               <button
                 type="button"
-                className={`keno-pill-btn${ledgerTab === 'rounds' ? ' active' : ''}`}
+                className={ledgerTab === 'rounds' ? 'on' : ''}
                 onClick={() => setLedgerTab('rounds')}
               >
                 🛡️ Rounds &amp; Provably Fair Audit
               </button>
             </div>
 
-            <div className="keno-ledger-filters">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <input
-                className="keno-search-inp"
-                placeholder={ledgerTab === 'rounds' ? 'Search Round # or Seed Hash...' : 'Search Round #, Phone, TG ID...'}
+                type="text"
+                className="enqu-panel-input"
+                style={{ width: '215px' }}
+                placeholder={ledgerTab === 'rounds' ? 'Search Round # or Hash...' : 'Search Round #, Phone, TG ID...'}
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -476,9 +492,11 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
                   setBetsPage(1);
                 }}
               />
+
               {ledgerTab === 'bets' && (
                 <>
                   <select
+                    className="enqu-panel-input"
                     value={betStatusFilter}
                     onChange={(e) => {
                       setBetStatusFilter(e.target.value as any);
@@ -491,6 +509,7 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
                     <option value="active">Active</option>
                   </select>
                   <select
+                    className="enqu-panel-input"
                     value={betFundingFilter}
                     onChange={(e) => {
                       setBetFundingFilter(e.target.value as any);
@@ -507,14 +526,16 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
           </div>
 
           {isLoadingLedger ? (
-            <div className="keno-loading">Loading Aviator ledger...</div>
+            <div style={{ textAlign: 'center', padding: '24px', color: 'var(--mute)' }}>
+              Loading Aviator ledger...
+            </div>
           ) : ledgerTab === 'bets' ? (
             <>
-              <div className="keno-table-wrap">
-                <table className="keno-table">
+              <div className="wrap">
+                <table>
                   <thead>
                     <tr>
-                      <th>Round #</th>
+                      <th>Round</th>
                       <th>Player</th>
                       <th>Slot</th>
                       <th>Bet (ETB)</th>
@@ -530,53 +551,53 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
                   <tbody>
                     {betsList.length === 0 ? (
                       <tr>
-                        <td colSpan={11} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
+                        <td colSpan={11} style={{ textAlign: 'center', padding: '20px', color: 'var(--mute)' }}>
                           No Aviator bets found.
                         </td>
                       </tr>
                     ) : (
                       betsList.map((b) => (
                         <tr key={b.id}>
-                          <td><strong>#{b.roundNumber}</strong></td>
+                          <td><b>#{b.roundNumber}</b></td>
                           <td>{b.playerPhone || b.playerTelegramId || b.userId.slice(0, 8)}</td>
                           <td>#{b.slotIndex + 1}</td>
-                          <td>{fmtETB(b.betAmount)}</td>
+                          <td>ETB {fmtETB(b.betAmount)}</td>
                           <td>{b.autoCashout ? `${b.autoCashout.toFixed(2)}x` : '—'}</td>
-                          <td>{b.cashoutMultiplier ? <strong>{b.cashoutMultiplier.toFixed(2)}x</strong> : '—'}</td>
+                          <td>{b.cashoutMultiplier ? <b>{b.cashoutMultiplier.toFixed(2)}x</b> : '—'}</td>
                           <td>{b.crashPoint ? `${b.crashPoint.toFixed(2)}x` : '—'}</td>
-                          <td style={{ fontWeight: 700, color: b.payoutAmount > 0 ? '#16a34a' : '#64748b' }}>
-                            {fmtETB(b.payoutAmount)}
+                          <td style={{ fontWeight: 700, color: b.payoutAmount > 0 ? '#16a34a' : 'var(--mute)' }}>
+                            ETB {fmtETB(b.payoutAmount)}
                           </td>
                           <td>{b.isBonus ? '🎁 Bonus' : '💵 Cash'}</td>
                           <td>
-                            <span className={`keno-badge ${b.status === 'cashed_out' ? 'won' : b.status === 'lost' ? 'lost' : 'info'}`}>
+                            <span className={`b${b.status === 'cashed_out' ? ' ok' : ''}`}>
                               {b.status}
                             </span>
                           </td>
-                          <td>{fmtTime(b.createdAt)}</td>
+                          <td style={{ fontSize: '12px', color: 'var(--mute)' }}>{fmtTime(b.createdAt)}</td>
                         </tr>
                       ))
                     )}
                   </tbody>
                 </table>
               </div>
-              <div className="keno-pagination">
-                <button type="button" disabled={betsPage <= 1} onClick={() => setBetsPage((p) => p - 1)}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+                <button type="button" className="enqu-btn-secondary" disabled={betsPage <= 1} onClick={() => setBetsPage((p) => p - 1)}>
                   Prev
                 </button>
-                <span>Page {betsPage} / {betsTotalPages}</span>
-                <button type="button" disabled={betsPage >= betsTotalPages} onClick={() => setBetsPage((p) => p + 1)}>
+                <span className="tr">Page {betsPage} / {betsTotalPages}</span>
+                <button type="button" className="enqu-btn-secondary" disabled={betsPage >= betsTotalPages} onClick={() => setBetsPage((p) => p + 1)}>
                   Next
                 </button>
               </div>
             </>
           ) : (
             <>
-              <div className="keno-table-wrap">
-                <table className="keno-table">
+              <div className="wrap">
+                <table>
                   <thead>
                     <tr>
-                      <th>Round #</th>
+                      <th>Round</th>
                       <th>Crash X</th>
                       <th>Bets</th>
                       <th>Wagered</th>
@@ -584,42 +605,42 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
                       <th>Net GGR</th>
                       <th>Server Seed SHA256</th>
                       <th>Revealed Seed</th>
-                      <th>Time</th>
+                      <th>Settled</th>
                     </tr>
                   </thead>
                   <tbody>
                     {roundsList.length === 0 ? (
                       <tr>
-                        <td colSpan={9} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '20px', color: 'var(--mute)' }}>
                           No rounds found.
                         </td>
                       </tr>
                     ) : (
                       roundsList.map((r) => (
                         <tr key={r.id}>
-                          <td><strong>#{r.roundNumber}</strong></td>
-                          <td><span className="keno-badge info">{Number(r.crashPoint).toFixed(2)}x</span></td>
-                          <td>{r.betsCount}</td>
-                          <td>{fmtETB(r.totalWagered)}</td>
-                          <td>{fmtETB(r.totalPayout)}</td>
-                          <td style={{ color: r.profitLoss >= 0 ? '#16a34a' : '#dc2626', fontWeight: 700 }}>
-                            {r.profitLoss >= 0 ? '+' : ''}{fmtETB(r.profitLoss)}
+                          <td><b>#{r.roundNumber}</b></td>
+                          <td><span className="b">{Number(r.crashPoint).toFixed(2)}x</span></td>
+                          <td>{fmtInt(r.betsCount)}</td>
+                          <td>ETB {fmtETB(r.totalWagered)}</td>
+                          <td>ETB {fmtETB(r.totalPayout)}</td>
+                          <td style={{ fontWeight: 700, color: r.profitLoss >= 0 ? '#16a34a' : '#dc2626' }}>
+                            {r.profitLoss >= 0 ? '+' : '-'}ETB {fmtETB(Math.abs(r.profitLoss))}
                           </td>
-                          <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{String(r.serverSeedHash || '').slice(0, 14)}...</td>
-                          <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{r.serverSeed ? `${r.serverSeed.slice(0, 14)}...` : 'Active'}</td>
-                          <td>{fmtTime(r.crashedAt || r.startedAt)}</td>
+                          <td style={{ fontFamily: 'monospace', fontSize: '11px' }}>{String(r.serverSeedHash || '').slice(0, 14)}...</td>
+                          <td style={{ fontFamily: 'monospace', fontSize: '11px' }}>{r.serverSeed ? `${r.serverSeed.slice(0, 14)}...` : 'Active'}</td>
+                          <td style={{ fontSize: '12px', color: 'var(--mute)' }}>{fmtTime(r.crashedAt || r.startedAt)}</td>
                         </tr>
                       ))
                     )}
                   </tbody>
                 </table>
               </div>
-              <div className="keno-pagination">
-                <button type="button" disabled={roundsPage <= 1} onClick={() => setRoundsPage((p) => p - 1)}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+                <button type="button" className="enqu-btn-secondary" disabled={roundsPage <= 1} onClick={() => setRoundsPage((p) => p - 1)}>
                   Prev
                 </button>
-                <span>Page {roundsPage} / {roundsTotalPages}</span>
-                <button type="button" disabled={roundsPage >= roundsTotalPages} onClick={() => setRoundsPage((p) => p + 1)}>
+                <span className="tr">Page {roundsPage} / {roundsTotalPages}</span>
+                <button type="button" className="enqu-btn-secondary" disabled={roundsPage >= roundsTotalPages} onClick={() => setRoundsPage((p) => p + 1)}>
                   Next
                 </button>
               </div>

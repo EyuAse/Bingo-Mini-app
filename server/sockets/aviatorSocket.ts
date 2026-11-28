@@ -96,15 +96,25 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
       socket.join(`user_${currentUserId}`);
     }
 
+    const actionCooldowns = new Map<string, number>();
+    const checkCooldown = (action: string, slotIndex: number, minGapMs: number = 250): boolean => {
+      const key = `${action}:${slotIndex}`;
+      const now = Date.now();
+      const prev = actionCooldowns.get(key) || 0;
+      if (now - prev < minGapMs) return false;
+      actionCooldowns.set(key, now);
+      return true;
+    };
+
     socket.on('aviator:join', async (data?: { token?: string; userId?: string }, callback?: Function) => {
       bindUser(data?.token, data?.userId);
       socket.join(AVIATOR_ROOM);
       syncRoomOnlineCount();
 
-      const uid = verifiedUser?.id || currentUserId;
+      // Security: only return personal myBets for JWT-verified user (block unverified userId spoofing)
       let resolvedId: string | undefined;
-      if (uid) {
-        resolvedId = await aviatorWalletAdapter.resolveUserId(uid).catch(() => uid);
+      if (verifiedUser?.id) {
+        resolvedId = await aviatorWalletAdapter.resolveUserId(verifiedUser.id).catch(() => verifiedUser!.id);
       }
       const state = engine.getPublicState(resolvedId);
       socket.emit('aviator:state', state);
@@ -136,6 +146,9 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
           if (typeof callback === 'function') callback(res);
         };
         try {
+          if (!checkCooldown('bet_place', payload?.slotIndex ?? 0)) {
+            return reply({ success: false, error: 'Too fast, please wait a moment' });
+          }
           if (payload?.token) bindUser(payload.token, payload.userId);
           if (!verifiedUser?.id) {
             return reply({ success: false, error: 'Authentication required to place Aviator bet' });
@@ -172,6 +185,9 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
           if (typeof callback === 'function') callback(res);
         };
         try {
+          if (!checkCooldown('bet_cancel', payload?.slotIndex ?? 0)) {
+            return reply({ success: false, error: 'Too fast, please wait a moment' });
+          }
           if (payload?.token) bindUser(payload.token);
           if (!verifiedUser?.id) {
             return reply({ success: false, error: 'Authentication required' });
@@ -195,6 +211,9 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
           if (typeof callback === 'function') callback(res);
         };
         try {
+          if (!checkCooldown('cashout', payload?.slotIndex ?? 0)) {
+            return reply({ success: false, error: 'Cashout already processing' });
+          }
           if (payload?.token) bindUser(payload.token);
           if (!verifiedUser?.id) {
             return reply({ success: false, error: 'Authentication required' });

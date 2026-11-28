@@ -199,7 +199,37 @@ export const App: React.FC = () => {
       )}
       {currentPage === 'aviator' && (
         <ErrorBoundary componentName="AviatorPage" onBackToLobby={() => switchPage('games')}>
-          <React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#0e0e0e' }} />}>
+          <React.Suspense
+            fallback={
+              <div
+                style={{
+                  minHeight: '100dvh',
+                  background: '#0e0e0e',
+                  color: '#ffffff',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '14px',
+                  fontFamily: 'Roboto, sans-serif'
+                }}
+              >
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: '50%',
+                    border: '3px solid rgba(229, 5, 57, 0.25)',
+                    borderTopColor: '#e50539',
+                    animation: 'spin 0.8s linear infinite'
+                  }}
+                />
+                <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: '0.4px' }}>
+                  Connecting to Aviator...
+                </div>
+              </div>
+            }
+          >
             <AviatorPage onBackToLobby={() => switchPage('games')} />
           </React.Suspense>
         </ErrorBoundary>
