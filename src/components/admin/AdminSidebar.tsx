@@ -196,7 +196,10 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       player: true,
       bingo: true,
       'keno-game': true,
-      bot: true
+      'aviator-game': true,
+      bot: true,
+      transaction: true,
+      bonus: true
     };
     const activeGroupId = getGroupForTab(activeTab);
     if (activeGroupId && activeGroupId !== 'dashboard' && activeGroupId !== 'telegram') {
