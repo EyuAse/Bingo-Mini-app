@@ -1,0 +1,21 @@
+================================================================================
+LOMI BINGO — ZERO-TOUCH BONUS DROP, % GRANTS, ALL-GAMES HISTORY & PLAY BINGO
+Target: staging branch ONLY
+================================================================================
+
+STRICT ZERO-TOUCH GUARANTEE:
+- ZERO edits to BingoGameEngine.ts, KenoGameEngine.ts, kenoMath.ts,
+  PostgresWalletAdapter.ts, WalletContext.tsx, wallet.ts, DepositPage.tsx,
+  WithdrawPage.tsx, admin_transactions.ts, admin.ts, auth.ts, or existing Admin desks.
+- wallets.bonus is already combined into playableBalance across Bingo & Keno.
+- Player bonus-drop routes live in standalone server/routes/bonus_drop.ts.
+
+SIDEBAR DROPDOWN (Bonus & Rewards):
+1. Bonus Rules & Wallets (bonus-rewards -> BonusRewardsDesk.tsx)
+2. All-Users Bonus Drop (bonus-drop -> BonusDropDesk.tsx, tag: 10 ETB)
+3. Grant Bonus (%) (bonus-grant -> BonusGrantDesk.tsx, tag: %)
+4. All-Games Bonus History (bonus-history -> AllGamesBonusHistoryDesk.tsx, tag: Audit)
+
+PLAYER APP:
+- BigBingoCard.tsx line 83: 'PLAY 75-BALL BINGO NOW' -> 'Play Bingo'
+- GamesPage.tsx: non-blocking scheduled Bonus Drop claim card ("Usable on Bingo & Fast Keno")

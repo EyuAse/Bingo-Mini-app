@@ -970,7 +970,104 @@ export const apiClient = {
           body: JSON.stringify(payload)
         });
         return handleResponse<{ success: boolean; message?: string; bonus?: number; error?: string }>(res);
+      },
+
+      async getDrop() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; campaign: any; realPlayersCount: number; recentClaims: any[] }>(res);
+      },
+
+      async saveDropConfig(payload: {
+        title: string;
+        amount: number;
+        isActive: boolean;
+        claimIntervalHours: number;
+        windowStart: string | null;
+        windowEnd: string | null;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async distributeDrop(payload: { amount: number; segment: 'all' | 'active_7d' | 'depositors'; title: string }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/drop/distribute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; recipientCount?: number; totalDistributed?: number; error?: string }>(res);
+      },
+
+      async grantPercent(payload: {
+        preview: boolean;
+        ratePercent: number;
+        basis: 'last_deposit' | 'custom_base' | 'cash_balance';
+        customBaseAmount: number;
+        maxCapEtb: number;
+        targetMode: 'single' | 'depositors' | 'active_7d' | 'all';
+        userId?: string;
+        note: string;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/grant-percent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{
+          success: boolean;
+          message?: string;
+          preview?: { recipientCount: number; totalBonusEtb: number; sample: any[] };
+          recipientCount?: number;
+          totalGranted?: number;
+          error?: string;
+        }>(res);
+      },
+
+      async getAllGamesHistory(params?: { filter?: string; search?: string; page?: number; limit?: number }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const qs = new URLSearchParams();
+        if (params?.filter) qs.set('filter', params.filter);
+        if (params?.search) qs.set('search', params.search);
+        if (params?.page) qs.set('page', String(params.page));
+        if (params?.limit) qs.set('limit', String(params.limit));
+        const res = await fetch(`${API_BASE}/admin/rewards/all-games-history?${qs.toString()}`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; kpis: any; items: any[]; pagination: any }>(res);
       }
+    }
+  },
+
+  bonusDrop: {
+    async getStatus() {
+      const res = await fetch(`${API_BASE}/wallet/bonus-drop/status`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        active: boolean;
+        canClaim: boolean;
+        nextClaimAt?: string | null;
+        campaign?: { id: number; title: string; amount: number; claimIntervalHours: number; eligibleGames: string; windowEnd?: string | null };
+      }>(res);
+    },
+
+    async claim() {
+      const res = await fetch(`${API_BASE}/wallet/bonus-drop/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeader() }
+      });
+      return handleResponse<{ success: boolean; message?: string; amount?: number; bonus?: number; error?: string }>(res);
     }
   },
 

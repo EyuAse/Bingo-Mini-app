@@ -8,6 +8,9 @@ export type AdminTab =
   | 'cashier'
   | 'official-accounts'
   | 'bonus-rewards'
+  | 'bonus-drop'
+  | 'bonus-grant'
+  | 'bonus-history'
   | 'users'
   | 'bots'
   | 'bot-engine'
@@ -148,7 +151,10 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Bonus & Rewards',
       iconPath: IC.gift,
       subItems: [
-        { id: 'bonus-rewards', label: 'Bonus', statusTag: 'Live' }
+        { id: 'bonus-rewards', label: 'Bonus Rules & Wallets', statusTag: 'Live' },
+        { id: 'bonus-drop', label: 'All-Users Bonus Drop', statusTag: '10 ETB' },
+        { id: 'bonus-grant', label: 'Grant Bonus (%)', statusTag: '%' },
+        { id: 'bonus-history', label: 'All-Games Bonus History', statusTag: 'Audit' }
       ]
     },
     {

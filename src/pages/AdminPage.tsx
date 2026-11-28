@@ -13,6 +13,9 @@ import { TelegramBotDesk } from '../components/admin/TelegramBotDesk.tsx';
 import { BotEngineControllerDesk } from '../components/admin/BotEngineControllerDesk.tsx';
 import { OfficialAccountsDesk } from '../components/admin/OfficialAccountsDesk.tsx';
 import { BonusRewardsDesk } from '../components/admin/BonusRewardsDesk.tsx';
+import { BonusDropDesk } from '../components/admin/BonusDropDesk.tsx';
+import { BonusGrantDesk } from '../components/admin/BonusGrantDesk.tsx';
+import { AllGamesBonusHistoryDesk } from '../components/admin/AllGamesBonusHistoryDesk.tsx';
 import '../styles/admin-enqu.css';
 import '../styles/admin-official-accounts.css';
 
@@ -21,7 +24,10 @@ const TAB_TITLES: Record<AdminTab, string> = {
   cashflow: '📈 Cash-flow & reward alert',
   cashier: '📥 P2P Cashier',
   'official-accounts': '🏛️ Official Accounts',
-  'bonus-rewards': '🎁 Bonus & Rewards',
+  'bonus-rewards': '🎁 Bonus Rules & Wallets',
+  'bonus-drop': '🎁 All-Users Bonus Drop',
+  'bonus-grant': '📊 Grant Bonus (%)',
+  'bonus-history': '📜 All-Games Bonus History',
   users: '👥 Player Accounts',
   'bot-engine': '🎚️ Bot Engine (0-50)',
   bots: '🤖 200 Bot Accounts',
@@ -86,6 +92,9 @@ export const AdminPage: React.FC = () => {
           {activeTab === 'cashier' && <CashierDesk />}
           {activeTab === 'official-accounts' && <OfficialAccountsDesk />}
           {activeTab === 'bonus-rewards' && <BonusRewardsDesk />}
+          {activeTab === 'bonus-drop' && <BonusDropDesk />}
+          {activeTab === 'bonus-grant' && <BonusGrantDesk />}
+          {activeTab === 'bonus-history' && <AllGamesBonusHistoryDesk />}
           {activeTab === 'cashflow' && <CashflowDesk />}
           {activeTab === 'users' && <PlayerAccountsDesk />}
           {activeTab === 'bots' && <BotAccountsDesk />}
