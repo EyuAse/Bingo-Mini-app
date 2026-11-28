@@ -1,0 +1,94 @@
+================================================================================
+LOMI BINGO / CASINO PLATFORM — IMPLEMENTATION PLAN
+FEATURE: AVIATOR IN ADMIN "ALL GAMES HISTORY" & "TELEGRAM BOT & ADS"
+STATUS: AUDITED & READY FOR APPROVAL (NO CODE EDITED YET)
+================================================================================
+
+1. ZERO-TOUCH ISOLATION & BANDWIDTH AUDIT
+--------------------------------------------------------------------------------
+- Bingo Engine (BingoGameEngine.ts, ethiopianBotRoster.ts, cartelaGenerator.ts):
+  ZERO EDITS. Multi-Room Isolation (Bots Room 10 only), Night 0-bot 45s wait,
+  15-25 ball win window, and 80/20 pot math stay 100% untouched.
+- Fast Keno Engine & Admin (KenoGameEngine.ts, keno.ts, KenoAdminDesk.tsx):
+  ZERO EDITS. Keno rounds, 80% RTP math, Keno Telegram spotlight & auto-post
+  settings stay 100% untouched.
+- Wallets & Ledgers (PostgresWalletAdapter.ts, AviatorWalletAdapter.ts):
+  ZERO EDITS.
+- Database Schema:
+  ZERO DDL MIGRATIONS REQUIRED (aviator_rounds, aviator_bets, admin_settings,
+  and telegram_broadcasts already exist on staging).
+- Render Bandwidth & Cloudflare CDN Offload:
+  * All Games History runs purely on-demand paginated SQL (limit <= 50).
+  * Banner asset /assets/images/aviator.png already lives in public/assets/images/
+    (Cloudflare CDN static offload).
+  * Aviator big-win auto-post runs fire-and-forget only after real cash cashout.
+
+
+2. PHASE 1 — ADMIN "ALL GAMES HISTORY" AVIATOR INTEGRATION
+--------------------------------------------------------------------------------
+Files:
+  1) server/routes/admin_rewards.ts  [GET /api/admin/rewards/all-games-rounds]
+     - Accept req.query.game in ['bingo', 'keno', 'aviator'] (default 'bingo').
+     - Add parallel KPI query on aviator_rounds (COALESCE(crashed_at, started_at)):
+       aviatorRounds, aviatorWagered, aviatorPayout, aviatorBets, aviatorGgr.
+     - Update combinedGgr = ROUND(bingoFee + kenoGgr + aviatorGgr, 2).
+     - Add `game === 'aviator'` query block returning paginated rows from
+       aviator_rounds (id, roundNumber, status, crashPoint, betsCount,
+       totalWagered, totalPayout, houseGgr, seedHash, timestamp).
+     - Support timeframe, from/to dates, status ('settled' -> 'crashed'), search.
+
+  2) src/services/apiClient.ts  [admin.rewards.getAllGamesRounds]
+     - Widen `game` type from `'bingo' | 'keno'` to `'bingo' | 'keno' | 'aviator'`.
+
+  3) src/components/admin/AllGamesHistoryDesk.tsx
+     - Widen `activeGame` state to `'bingo' | 'keno' | 'aviator'`.
+     - Add Aviator fields to `kpis` state and display Aviator Volume & House GGR card
+       alongside Bingo & Fast Keno; update Combined Casino GGR subtitle.
+     - Add `Aviator Rounds ({kpis.aviatorRounds})` tab in game switcher.
+     - Render Aviator rounds table (Round #, Crash Point, Bets, Wagered, Payout,
+       House GGR, Seed Hash, Status, Crashed At) matching .enqu-table design.
+
+
+3. PHASE 2 — "TELEGRAM BOT & ADS" AVIATOR PROMO & AUTO-POST
+--------------------------------------------------------------------------------
+Files:
+  1) server/services/telegramBotService.ts
+     - Add `autoPostAviatorWins?: boolean` & `aviatorWinThreshold?: number` to
+       BotConfig (`telegram_auto_post_aviator_wins`, `telegram_aviator_win_threshold`).
+     - Add `announceAviatorWinner(...)` with `?startapp=aviator` inline CTA button.
+     - Add `postAviatorSpotlight(...)` reading latest crashed round from
+       aviator_rounds and posting promo with `?startapp=aviator` CTA button
+       (and /assets/images/aviator.png banner when webAppUrl is HTTPS).
+
+  2) server/routes/telegramBot.ts
+     - Return & save `autoPostAviatorWins` and `aviatorWinThreshold` in
+       GET /status and POST /configure.
+     - Add POST /api/admin/telegram/aviator-spotlight endpoint.
+
+  3) server/game/AviatorGameEngine.ts  [cashoutBet]
+     - Fire-and-forget call to telegramBotService.announceAviatorWinner(...)
+       after successful cashout when !bet.isBonus && payout > 0.
+
+  4) src/components/admin/TelegramBotDesk.tsx
+     - Widen campaignMode to `'bingo' | 'keno' | 'aviator' | 'dual'`.
+     - Add Aviator tab button (`✈️ Aviator`) + `⚡ 1-Click Aviator Spotlight`.
+     - Add 2 bilingual Amharic/English Aviator TEMPLATES using
+       `/assets/images/aviator.png` and `?startapp=aviator` deep link.
+     - Add `{ label: '✈️ Aviator', url: '/assets/images/aviator.png' }` banner preset.
+     - Add Aviator Big-Win Auto-Post threshold input & checkbox to Settings.
+
+
+4. PHASE 3 — REGRESSION AUDIT, TESTS & STAGING DEPLOY
+--------------------------------------------------------------------------------
+- Run `npx tsc --noEmit` and `npm.cmd run build`.
+- Run all 6 automated test scripts:
+  * server/scripts/test_aviator_guards.ts
+  * server/scripts/test_keno_guards.ts
+  * server/scripts/test_keno_rtp_guard.ts
+  * server/scripts/test_night_zero_bot_waiting.ts
+  * server/scripts/test_room10_hourly_schedule.ts
+  * server/scripts/test_phase3_dynamic_probability.ts
+- Push to `staging` and verify live staging endpoints.
+
+APPROVAL REQUIRED: Click "Proceed" or reply "phase 1" to begin Phase 1.
+================================================================================

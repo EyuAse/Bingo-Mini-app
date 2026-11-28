@@ -14,6 +14,7 @@ import { EventEmitter } from 'events';
 import { query } from '../db.ts';
 import { aviatorWalletAdapter } from '../db/AviatorWalletAdapter.ts';
 import { evaluateGameAccess } from '../services/featureFlags.ts';
+import { telegramBotService } from '../services/telegramBotService.ts';
 import {
   generateServerSeed,
   sha256Hex,
@@ -598,6 +599,18 @@ export class AviatorGameEngine extends EventEmitter {
         bonusAfter: wallet.bonus
       });
       this.emit('bets_update', this.getBetsBroadcastPayload());
+
+      if (bet.bonusDeducted <= 0 && bet.realDeducted > 0 && payout > 0) {
+        void telegramBotService
+          .announceAviatorWinner({
+            userId: resolvedId,
+            amount: payout,
+            betAmount: bet.betAmount,
+            roundNumber: bet.roundNumber,
+            multiplier: bet.cashoutMultiplier
+          })
+          .catch(() => {});
+      }
 
       return {
         success: true,

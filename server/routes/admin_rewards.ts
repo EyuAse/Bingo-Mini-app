@@ -1206,11 +1206,12 @@ adminRewardsRouter.post('/drop/announce', requireAdmin, async (req: Authenticate
 
 /**
  * 13. GET /api/admin/rewards/all-games-rounds
- * Dedicated industry-standard All Games History endpoint (separate Bingo game_rounds & Keno keno_rounds).
+ * Dedicated industry-standard All Games History endpoint (Bingo game_rounds, Keno keno_rounds, Aviator aviator_rounds).
  */
 adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const game = String(req.query.game || 'bingo') === 'keno' ? 'keno' : 'bingo';
+    const rawGame = String(req.query.game || 'bingo');
+    const game = rawGame === 'keno' ? 'keno' : rawGame === 'aviator' ? 'aviator' : 'bingo';
     const roomFilter = String(req.query.room || 'all');
     const timeframe = String(req.query.timeframe || 'all');
     const statusFilter = String(req.query.status || 'all');
@@ -1261,7 +1262,11 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
     const kenoKpiTime = buildTimeCond('COALESCE(settled_at, started_at)', kenoKpiParams);
     const kenoKpiWhere = kenoKpiTime.length > 0 ? `WHERE ${kenoKpiTime.join(' AND ')}` : '';
 
-    const [bingoKpiRes, kenoKpiRes] = await Promise.all([
+    const aviatorKpiParams: any[] = [];
+    const aviatorKpiTime = buildTimeCond('COALESCE(crashed_at, started_at)', aviatorKpiParams);
+    const aviatorKpiWhere = aviatorKpiTime.length > 0 ? `WHERE ${aviatorKpiTime.join(' AND ')}` : '';
+
+    const [bingoKpiRes, kenoKpiRes, aviatorKpiRes] = await Promise.all([
       query(
         `SELECT
           COUNT(*) as rounds_count,
@@ -1279,6 +1284,15 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
           COALESCE(SUM(total_bets_count), 0) as total_tickets
         FROM keno_rounds ${kenoKpiWhere}`,
         kenoKpiParams
+      ),
+      query(
+        `SELECT
+          COUNT(*) as rounds_count,
+          COALESCE(SUM(total_wagered), 0) as total_wagered,
+          COALESCE(SUM(total_payout), 0) as total_payout,
+          COALESCE(SUM(total_bets_count), 0) as total_bets
+        FROM aviator_rounds ${aviatorKpiWhere}`,
+        aviatorKpiParams
       )
     ]);
 
@@ -1293,6 +1307,12 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
     const kenoTickets = parseInt(kenoKpiRes.rows[0]?.total_tickets || '0', 10);
     const kenoGgr = Math.round((kenoWagered - kenoPayout) * 100) / 100;
 
+    const aviatorWagered = parseFloat(aviatorKpiRes.rows[0]?.total_wagered || '0');
+    const aviatorPayout = parseFloat(aviatorKpiRes.rows[0]?.total_payout || '0');
+    const aviatorRounds = parseInt(aviatorKpiRes.rows[0]?.rounds_count || '0', 10);
+    const aviatorBets = parseInt(aviatorKpiRes.rows[0]?.total_bets || '0', 10);
+    const aviatorGgr = Math.round((aviatorWagered - aviatorPayout) * 100) / 100;
+
     const kpis = {
       bingoRounds,
       bingoPot,
@@ -1303,7 +1323,12 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
       kenoPayout,
       kenoTickets,
       kenoGgr,
-      combinedGgr: Math.round((bingoFee + kenoGgr) * 100) / 100
+      aviatorRounds,
+      aviatorWagered,
+      aviatorPayout,
+      aviatorBets,
+      aviatorGgr,
+      combinedGgr: Math.round((bingoFee + kenoGgr + aviatorGgr) * 100) / 100
     };
 
     if (game === 'bingo') {
@@ -1355,7 +1380,7 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
         })),
         pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
       });
-    } else {
+    } else if (game === 'keno') {
       const params: any[] = [];
       const conds: string[] = [...buildTimeCond('COALESCE(settled_at, started_at)', params)];
       if (statusFilter === 'settled') {
@@ -1399,6 +1424,54 @@ adminRewardsRouter.get('/all-games-rounds', requireAdmin, async (req: Authentica
             totalPayout: p,
             houseGgr: Math.round((w - p) * 100) / 100,
             timestamp: r.settled_at || r.started_at
+          };
+        }),
+        pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
+      });
+    } else {
+      const params: any[] = [];
+      const conds: string[] = [...buildTimeCond('COALESCE(crashed_at, started_at)', params)];
+      if (statusFilter === 'settled') {
+        conds.push(`status = 'crashed'`);
+      } else if (statusFilter === 'active') {
+        conds.push(`status != 'crashed'`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        conds.push(`(CAST(round_number AS TEXT) ILIKE $${params.length} OR CAST(crash_point AS TEXT) ILIKE $${params.length} OR COALESCE(server_seed_hash, '') ILIKE $${params.length} OR COALESCE(status, '') ILIKE $${params.length})`);
+      }
+      const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+
+      const [cRes, rRes] = await Promise.all([
+        query(`SELECT COUNT(*) as total FROM aviator_rounds ${whereSql}`, params),
+        query(
+          `SELECT id, round_number, status, crash_point, server_seed_hash, total_bets_count, total_wagered, total_payout, started_at, crashed_at
+           FROM aviator_rounds ${whereSql}
+           ORDER BY COALESCE(crashed_at, started_at) DESC
+           LIMIT ${limit} OFFSET ${offset}`,
+          params
+        )
+      ]);
+
+      const total = parseInt(cRes.rows[0]?.total || '0', 10);
+      return res.json({
+        success: true,
+        game: 'aviator',
+        kpis,
+        rounds: rRes.rows.map(r => {
+          const w = parseFloat(r.total_wagered || '0');
+          const p = parseFloat(r.total_payout || '0');
+          return {
+            id: r.id,
+            roundNumber: r.round_number,
+            status: r.status || 'crashed',
+            crashPoint: parseFloat(r.crash_point || '1'),
+            seedHash: r.server_seed_hash ? `${String(r.server_seed_hash).slice(0, 12)}...` : '—',
+            betsCount: parseInt(r.total_bets_count || '0', 10),
+            totalWagered: w,
+            totalPayout: p,
+            houseGgr: Math.round((w - p) * 100) / 100,
+            timestamp: r.crashed_at || r.started_at
           };
         }),
         pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }

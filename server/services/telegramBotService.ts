@@ -8,6 +8,8 @@ export interface BotConfig {
   megaWinThreshold?: number;
   autoPostKenoWins?: boolean;
   kenoWinThreshold?: number;
+  autoPostAviatorWins?: boolean;
+  aviatorWinThreshold?: number;
 }
 
 export interface BroadcastOptions {
@@ -132,6 +134,8 @@ export class TelegramBotService {
     let megaWinThreshold = 300;
     let autoPostKenoWins = false;
     let kenoWinThreshold = 500;
+    let autoPostAviatorWins = false;
+    let aviatorWinThreshold = 500;
 
     try {
       const settings = await this.getSettings();
@@ -143,6 +147,8 @@ export class TelegramBotService {
         if (k === 'telegram_mega_win_threshold') megaWinThreshold = parseFloat(v) || 300;
         if (k === 'telegram_auto_post_keno_wins') autoPostKenoWins = v === 'true';
         if (k === 'telegram_keno_win_threshold') kenoWinThreshold = parseFloat(v) || 500;
+        if (k === 'telegram_auto_post_aviator_wins') autoPostAviatorWins = v === 'true';
+        if (k === 'telegram_aviator_win_threshold') aviatorWinThreshold = parseFloat(v) || 500;
       }
     } catch (e) {
       // Table might still be initializing, use env vars
@@ -163,7 +169,9 @@ export class TelegramBotService {
       autoPostMegaWins,
       megaWinThreshold,
       autoPostKenoWins,
-      kenoWinThreshold
+      kenoWinThreshold,
+      autoPostAviatorWins,
+      aviatorWinThreshold
     };
     this.lastConfigFetch = now;
     return this.cachedConfig;
@@ -1176,6 +1184,116 @@ export class TelegramBotService {
       messageText,
       buttonText: '🎱 Play Fast Keno VIP Now',
       buttonUrl: kenoUrl,
+      targetType: params.targetType || 'channel',
+      targetId: params.targetId || cfg.channelId,
+      pinMessage: Boolean(params.pinMessage)
+    });
+  }
+
+  /**
+   * Announce high-value Aviator Crash Cashouts to the official Telegram channel
+   */
+  public async announceAviatorWinner(params: {
+    userId: string;
+    amount: number;
+    betAmount: number;
+    roundNumber: number;
+    multiplier: number;
+  }) {
+    const cfg = await this.getConfig();
+    if (!cfg.autoPostAviatorWins || !cfg.channelId || !cfg.token) {
+      return;
+    }
+    if (params.amount < (cfg.aviatorWinThreshold || 500)) {
+      return;
+    }
+
+    let winnerLabel = 'VIP Aviator Pilot';
+    try {
+      const uRes = await query(`SELECT full_name, telegram_username FROM users WHERE id = $1 LIMIT 1`, [params.userId]);
+      if (uRes.rows.length > 0) {
+        const u = uRes.rows[0];
+        winnerLabel = u.telegram_username ? `@${u.telegram_username}` : (u.full_name || 'VIP Aviator Pilot');
+      }
+    } catch {}
+
+    const text =
+      `✈️ <b>LOMI AVIATOR BIG CASHOUT!</b> 🚀🔥\n\n` +
+      `👑 <b>Pilot:</b> ${winnerLabel}\n` +
+      `💰 <b>Cashout:</b> <b>+${params.amount.toFixed(2)} ETB</b> (${params.multiplier.toFixed(2)}x)\n` +
+      `🎯 <b>Stake:</b> ${params.betAmount.toFixed(2)} ETB\n` +
+      `🎲 <b>Flight Round:</b> #${params.roundNumber}\n\n` +
+      `⚡ <i>New takeoff every 5 seconds! Tap below to fly &amp; cash out live!</i>`;
+
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const aviatorUrl = `https://t.me/${botUser}/play?startapp=aviator`;
+
+    try {
+      await this.sendMessage(cfg.channelId, text, {
+        inlineKeyboard: [[{ text: '✈️ Fly Aviator Now!', url: aviatorUrl }]],
+        disablePreview: true
+      });
+      console.log(`✈️ [Telegram Aviator Winner Posted] ${winnerLabel} won ${params.amount} ETB at ${params.multiplier}x (Round #${params.roundNumber})`);
+    } catch (e) {
+      console.warn('Failed to announce Aviator winner on Telegram channel:', e);
+    }
+  }
+
+  /**
+   * 1-Click Live Aviator Spotlight Poster for Admin Studio
+   */
+  public async postAviatorSpotlight(params: {
+    targetType?: 'channel' | 'all_users' | 'test';
+    targetId?: string;
+    pinMessage?: boolean;
+  }) {
+    const cfg = await this.getConfig();
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const aviatorUrl = `https://t.me/${botUser}/play?startapp=aviator`;
+
+    let latestRound = 0;
+    let latestCrash = 0;
+    let peakCrash = 0;
+
+    try {
+      const [latestRes, peakRes] = await Promise.all([
+        query(
+          `SELECT round_number, crash_point FROM aviator_rounds WHERE status = 'crashed' ORDER BY crashed_at DESC LIMIT 1`
+        ),
+        query(
+          `SELECT COALESCE(MAX(crash_point), 0) as max_crash FROM aviator_rounds WHERE status = 'crashed' AND crashed_at >= NOW() - INTERVAL '24 hours'`
+        )
+      ]);
+      if (latestRes.rows.length > 0) {
+        latestRound = parseInt(latestRes.rows[0].round_number || '0', 10);
+        latestCrash = parseFloat(latestRes.rows[0].crash_point || '0');
+      }
+      peakCrash = parseFloat(peakRes.rows[0]?.max_crash || '0');
+    } catch {}
+
+    const roundLine = latestRound > 0 ? `🎲 <b>Latest Flight:</b> Round #${latestRound} (${latestCrash.toFixed(2)}x)\n` : '';
+    const peakLine = peakCrash >= 2 ? `🚀 <b>24h Peak Flight:</b> <b>${peakCrash.toFixed(2)}x</b> Multiplier!\n` : '';
+    const photoUrl = cfg.webAppUrl && cfg.webAppUrl.startsWith('https://')
+      ? `${cfg.webAppUrl.replace(/\/$/, '')}/assets/images/aviator.png`
+      : undefined;
+
+    const messageText =
+      `✈️ <b>LOMI AVIATOR — LIVE CRASH ARENA</b> 🚀🔥\n\n` +
+      `Place dual bets from <b>1 ETB</b>, watch the multiplier climb in real time, and <b>Cash Out before the plane flies away!</b>\n\n` +
+      roundLine +
+      peakLine +
+      `🔐 <b>100% Provably Fair</b> · Auto-Bet &amp; Auto-Cashout Ready\n` +
+      `⚡ <b>Instant Telebirr, CBE &amp; M-Pesa Cashouts</b>\n\n` +
+      `👑 Tap below to board the next flight now! 👇`;
+
+    return this.broadcast({
+      title: `✈️ Aviator Live Spotlight${latestRound > 0 ? ` #${latestRound}` : ''}`,
+      messageText,
+      photoUrl,
+      buttonText: '✈️ Fly Aviator VIP Now',
+      buttonUrl: aviatorUrl,
       targetType: params.targetType || 'channel',
       targetId: params.targetId || cfg.channelId,
       pinMessage: Boolean(params.pinMessage)

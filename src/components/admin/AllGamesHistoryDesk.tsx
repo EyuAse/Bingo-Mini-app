@@ -6,7 +6,7 @@ const fmt = (n: number | string) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const AllGamesHistoryDesk: React.FC = () => {
-  const [activeGame, setActiveGame] = useState<'bingo' | 'keno'>('bingo');
+  const [activeGame, setActiveGame] = useState<'bingo' | 'keno' | 'aviator'>('bingo');
   const [roomFilter, setRoomFilter] = useState<'all' | 'room-10' | 'room-20' | 'room-50' | 'room-100'>('all');
   const [timeframe, setTimeframe] = useState<'today' | '24h' | 'week' | 'month' | 'all'>('all');
   const [fromDate, setFromDate] = useState<string>('');
@@ -28,6 +28,11 @@ export const AllGamesHistoryDesk: React.FC = () => {
     kenoPayout: 0,
     kenoTickets: 0,
     kenoGgr: 0,
+    aviatorRounds: 0,
+    aviatorWagered: 0,
+    aviatorPayout: 0,
+    aviatorBets: 0,
+    aviatorGgr: 0,
     combinedGgr: 0
   });
 
@@ -75,7 +80,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
     <div className="enqu-dashboard-main">
       <EnquDeskHeader
         title="All Games History"
-        subtitle="Industry-standard casino round audit across 75-Ball Bingo & 80-Ball Fast Keno"
+        subtitle="Industry-standard casino round audit across 75-Ball Bingo, 80-Ball Fast Keno & Aviator"
         badge={autoRefresh ? 'Live 15s' : 'Live Audit'}
       />
 
@@ -85,7 +90,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
             🎮 All Games History &amp; Round Ledger
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13.5px', color: 'var(--mute)' }}>
-            Dedicated real-time audit of Bingo rounds and Provably Fair 20-ball Fast Keno draws.
+            Dedicated real-time audit of Bingo rounds, Provably Fair Fast Keno draws, and Aviator crash flights.
           </p>
         </div>
         <div className="row" style={{ gap: '8px' }}>
@@ -112,24 +117,32 @@ export const AllGamesHistoryDesk: React.FC = () => {
         <div className="card d">
           <div className="lab">Combined Casino GGR</div>
           <div className="val">ETB {fmt(kpis.combinedGgr)}</div>
-          <div className="tr">Bingo Fee + Keno Net Margin</div>
+          <div className="tr">Bingo Fee + Keno GGR + Aviator GGR</div>
         </div>
         <div className="card">
-          <div className="lab">🍋 Bingo Volume ({kpis.bingoRounds.toLocaleString('en-US')} rounds)</div>
+          <div className="lab">🍋 Bingo ({kpis.bingoRounds.toLocaleString('en-US')} rounds)</div>
           <div className="val">ETB {fmt(kpis.bingoPot)}</div>
-          <div className="tr">House Fee: ETB {fmt(kpis.bingoFee)} · Paid: ETB {fmt(kpis.bingoPayout)}</div>
+          <div className="tr">Fee: ETB {fmt(kpis.bingoFee)} · Paid: ETB {fmt(kpis.bingoPayout)}</div>
         </div>
         <div className="card">
           <div className="lab">🎱 Fast Keno ({kpis.kenoRounds.toLocaleString('en-US')} rounds)</div>
           <div className="val">ETB {fmt(kpis.kenoWagered)}</div>
-          <div className="tr">{kpis.kenoTickets.toLocaleString('en-US')} tickets · Paid: ETB {fmt(kpis.kenoPayout)}</div>
+          <div className="tr">
+            {kpis.kenoTickets.toLocaleString('en-US')} tickets · GGR:{' '}
+            <span style={{ color: kpis.kenoGgr >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>
+              ETB {fmt(kpis.kenoGgr)}
+            </span>
+          </div>
         </div>
         <div className="card">
-          <div className="lab">Fast Keno House GGR</div>
-          <div className="val" style={{ color: kpis.kenoGgr >= 0 ? '#059669' : '#dc2626' }}>
-            ETB {fmt(kpis.kenoGgr)}
+          <div className="lab">✈️ Aviator ({kpis.aviatorRounds.toLocaleString('en-US')} rounds)</div>
+          <div className="val">ETB {fmt(kpis.aviatorWagered)}</div>
+          <div className="tr">
+            {kpis.aviatorBets.toLocaleString('en-US')} bets · GGR:{' '}
+            <span style={{ color: kpis.aviatorGgr >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>
+              ETB {fmt(kpis.aviatorGgr)}
+            </span>
           </div>
-          <div className="tr">Target 20% House Edge (80% RTP)</div>
         </div>
       </div>
 
@@ -157,11 +170,27 @@ export const AllGamesHistoryDesk: React.FC = () => {
             >
               🎱 Fast Keno Rounds ({kpis.kenoRounds.toLocaleString('en-US')})
             </button>
+            <button
+              type="button"
+              className={activeGame === 'aviator' ? 'on' : ''}
+              onClick={() => {
+                setActiveGame('aviator');
+                setPage(1);
+              }}
+            >
+              ✈️ Aviator Rounds ({kpis.aviatorRounds.toLocaleString('en-US')})
+            </button>
           </div>
 
           <input
             type="text"
-            placeholder={activeGame === 'bingo' ? 'Search round #, winner, or room...' : 'Search round #, seed hash, or status...'}
+            placeholder={
+              activeGame === 'bingo'
+                ? 'Search round #, winner, or room...'
+                : activeGame === 'aviator'
+                  ? 'Search round #, crash multiplier, or seed hash...'
+                  : 'Search round #, seed hash, or status...'
+            }
             className="enqu-panel-input"
             style={{ minWidth: '220px', flex: '1 1 250px' }}
             value={search}
@@ -349,7 +378,7 @@ export const AllGamesHistoryDesk: React.FC = () => {
                 )}
               </tbody>
             </table>
-          ) : (
+          ) : activeGame === 'keno' ? (
             <table className="enqu-table">
               <thead>
                 <tr>
@@ -426,6 +455,63 @@ export const AllGamesHistoryDesk: React.FC = () => {
                       </td>
                     </tr>
                   ))
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="enqu-table">
+              <thead>
+                <tr>
+                  <th>Round #</th>
+                  <th>Crash Point</th>
+                  <th>Bets</th>
+                  <th style={{ textAlign: 'right' }}>Wagered</th>
+                  <th style={{ textAlign: 'right' }}>Payout</th>
+                  <th style={{ textAlign: 'right' }}>House GGR</th>
+                  <th>Seed Hash</th>
+                  <th>Status</th>
+                  <th>Crashed At</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--mute)' }}>
+                      🔄 Loading Aviator rounds...
+                    </td>
+                  </tr>
+                ) : rounds.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--mute)' }}>
+                      No Aviator rounds match this filter.
+                    </td>
+                  </tr>
+                ) : (
+                  rounds.map(r => {
+                    const cp = Number(r.crashPoint || 1);
+                    const multColor = cp >= 10 ? '#9333ea' : cp >= 2 ? '#059669' : '#2563eb';
+                    return (
+                      <tr key={r.id}>
+                        <td style={{ fontWeight: 800, fontFamily: 'monospace' }}>#{r.roundNumber}</td>
+                        <td style={{ fontWeight: 800, fontFamily: 'monospace', color: multColor }}>
+                          {cp.toFixed(2)}x
+                        </td>
+                        <td>{Number(r.betsCount || 0).toLocaleString('en-US')}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>ETB {fmt(r.totalWagered)}</td>
+                        <td style={{ textAlign: 'right', color: '#2563eb', fontWeight: 700 }}>ETB {fmt(r.totalPayout)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 800, color: r.houseGgr >= 0 ? '#059669' : '#dc2626' }}>
+                          ETB {fmt(r.houseGgr)}
+                        </td>
+                        <td style={{ fontFamily: 'monospace', fontSize: '11.5px', color: 'var(--mute)' }}>{r.seedHash}</td>
+                        <td>
+                          <span className={`b ${r.status === 'crashed' ? 'ok' : 'w'}`}>{r.status}</span>
+                        </td>
+                        <td style={{ fontSize: '12px', color: 'var(--mute)' }}>
+                          {r.timestamp ? new Date(r.timestamp).toLocaleString() : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

@@ -1123,7 +1123,7 @@ export const apiClient = {
       },
 
       async getAllGamesRounds(params?: {
-        game?: 'bingo' | 'keno';
+        game?: 'bingo' | 'keno' | 'aviator';
         room?: string;
         timeframe?: string;
         from?: string;
@@ -1147,7 +1147,7 @@ export const apiClient = {
         const res = await fetch(`${API_BASE}/admin/rewards/all-games-rounds?${qs.toString()}`, {
           headers: { ...adminHeaders }
         });
-        return handleResponse<{ success: boolean; game: 'bingo' | 'keno'; kpis: any; rounds: any[]; pagination: any }>(res);
+        return handleResponse<{ success: boolean; game: 'bingo' | 'keno' | 'aviator'; kpis: any; rounds: any[]; pagination: any }>(res);
       }
     }
   },

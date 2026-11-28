@@ -97,9 +97,12 @@ export const TelegramBotDesk: React.FC = () => {
   const [megaWinThreshold, setMegaWinThreshold] = useState<string>('500');
   const [autoPostKenoWins, setAutoPostKenoWins] = useState<boolean>(false);
   const [kenoWinThreshold, setKenoWinThreshold] = useState<string>('500');
+  const [autoPostAviatorWins, setAutoPostAviatorWins] = useState<boolean>(false);
+  const [aviatorWinThreshold, setAviatorWinThreshold] = useState<string>('500');
   const [webhookUrlStatus, setWebhookUrlStatus] = useState<string>('');
-  const [campaignMode, setCampaignMode] = useState<'bingo' | 'keno' | 'dual'>('bingo');
+  const [campaignMode, setCampaignMode] = useState<'bingo' | 'keno' | 'aviator' | 'dual'>('bingo');
   const [isPostingKenoSpotlight, setIsPostingKenoSpotlight] = useState<boolean>(false);
+  const [isPostingAviatorSpotlight, setIsPostingAviatorSpotlight] = useState<boolean>(false);
 
   // Action Loading States
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
@@ -209,17 +212,50 @@ export const TelegramBotDesk: React.FC = () => {
       btn: '💎 Claim 10,000x Keno Shot'
     },
     {
+      id: 'aviator_crash_launch',
+      mode: 'aviator' as const,
+      icon: '✈️',
+      name: 'Aviator Crash Arena',
+      sub: 'Live Multiplier · ?startapp=aviator',
+      title: '✈️ LOMI AVIATOR — Live Crash Multiplier Arena!',
+      banner: '/assets/images/aviator.png',
+      caption:
+        '✈️ <b>ሎሚ አቪዬተር — ቀጥታ የበረራ ጨዋታ!</b> 🚀🔥\n\n' +
+        '📈 ከ1 ETB ጀምረው ሁለት ውርርዶችን በአንድ ጊዜ ያስይዙ — <b>አውሮፕላኑ ሳይበር Cash Out ያድርጉ!</b>\n' +
+        '🤖 Auto-Bet እና Auto-Cashout አገልግሎት ዝግጁ ነው\n' +
+        '⚡ ፈጣን ገቢ እና ወጪ በቴሌብር፣ ሲቢኢ እና ኤም-ፔሳ\n\n' +
+        '<i>Watch the curve rise &amp; cash out live at 2x, 10x, 100x+!</i> 👇',
+      btn: '✈️ Fly Aviator Now'
+    },
+    {
+      id: 'aviator_100x_flight',
+      mode: 'aviator' as const,
+      icon: '🚀',
+      name: '100x+ High-Flight VIP',
+      sub: 'Dual Slot Cashout · ?startapp=aviator',
+      title: '🚀 High-Altitude 100x+ Aviator Flight Drops!',
+      banner: '/assets/images/aviator.png',
+      caption:
+        '🚀 <b>100x+ የአቪዬተር ልዩ በረራዎች ተጀምረዋል!</b> ✈️💎\n\n' +
+        '🎯 በድርብ ቦታ (Slot 1 &amp; Slot 2) በአንድ በረራ ሁለት ጊዜ ያሸንፉ\n' +
+        '🔐 100% ፍትሃዊ SHA-256 Provably Fair Crash Algorithm\n' +
+        '💸 ቅጽበታዊ ክፍያ ወደ ዋሌትዎ ያለምንም መዘግየት\n\n' +
+        'አሁኑኑ ይሳፈሩ እና ትልቅ ያሸንፉ! 👇',
+      btn: '🚀 Board Next Flight'
+    },
+    {
       id: 'dual_vip',
       mode: 'dual' as const,
       icon: '👑',
-      name: 'Bingo + Keno Dual VIP',
-      sub: 'Combined Luxury Casino Promo',
-      title: '👑 Lomi VIP Casino: 75-Ball Bingo & 80-Ball Fast Keno!',
+      name: 'All-Games VIP Arena',
+      sub: 'Bingo + Keno + Aviator Promo',
+      title: '👑 Lomi VIP Casino: Bingo, Fast Keno & Aviator Live!',
       banner: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80',
       caption:
-        '👑 <b>ሎሚ VIP ካዚኖ — ቢንጎ እና ፈጣን ኬኖ በአንድ ላይ!</b> 🍋🎱\n\n' +
+        '👑 <b>ሎሚ VIP ካዚኖ — ቢንጎ፣ ፈጣን ኬኖ እና አቪዬተር በአንድ ላይ!</b> 🍋🎱✈️\n\n' +
         '🎲 <b>Live Bingo:</b> 10, 20, 50 &amp; 100 ETB ክፍሎች በቀጥታ\n' +
         '🎱 <b>Fast Keno:</b> በየ60 ሰከንዱ እስከ <b>10,000x</b> ሽልማት\n' +
+        '✈️ <b>Aviator Crash:</b> በየሰከንዱ የሚያድግ የቀጥታ ማባዣ\n' +
         `🎁 አዲስ ተጫዋቾች <b>${registerBonus} ETB ነፃ ቦነስ</b> ያገኛሉ!\n\n` +
         'ዛሬውኑ ይቀላቀሉ እና ያሸንፉ! 👇',
       btn: '👑 Enter Lomi VIP Arena'
@@ -269,6 +305,8 @@ export const TelegramBotDesk: React.FC = () => {
           setMegaWinThreshold(String(sData.config?.megaWinThreshold ?? 500));
           setAutoPostKenoWins(Boolean(sData.config?.autoPostKenoWins));
           setKenoWinThreshold(String(sData.config?.kenoWinThreshold ?? 500));
+          setAutoPostAviatorWins(Boolean(sData.config?.autoPostAviatorWins));
+          setAviatorWinThreshold(String(sData.config?.aviatorWinThreshold ?? 500));
           if (sData.bot?.username) {
             setBtnUrl(`https://t.me/${sData.bot.username}/play`);
           }
@@ -347,9 +385,35 @@ export const TelegramBotDesk: React.FC = () => {
     setBtnUrl(
       tpl.mode === 'keno'
         ? `https://t.me/${botUsernameClean}/play?startapp=keno`
-        : `https://t.me/${botUsernameClean}/play`
+        : tpl.mode === 'aviator'
+          ? `https://t.me/${botUsernameClean}/play?startapp=aviator`
+          : `https://t.me/${botUsernameClean}/play`
     );
     showToast(`✨ Loaded template: ${tpl.name}`);
+  };
+
+  const handlePostAviatorSpotlight = async () => {
+    setIsPostingAviatorSpotlight(true);
+    try {
+      const targetType = targetDest === 'channel' ? 'channel' : targetDest === 'test' ? 'test' : 'all_users';
+      const targetId = targetDest === 'channel' ? channelInput.trim() : undefined;
+      const res = await apiFetch('/admin/telegram/aviator-spotlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetType, targetId, pinMessage: false })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`✈️ ${data.message || 'Live Aviator Spotlight posted!'}`);
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || data.message || 'Failed to post Aviator spotlight'}`);
+      }
+    } catch {
+      showToast('❌ Network error posting Aviator spotlight');
+    } finally {
+      setIsPostingAviatorSpotlight(false);
+    }
   };
 
   const handlePostKenoSpotlight = async () => {
@@ -554,6 +618,7 @@ export const TelegramBotDesk: React.FC = () => {
     try {
       const thresholdNum = Number(megaWinThreshold);
       const kenoThresholdNum = Number(kenoWinThreshold);
+      const aviatorThresholdNum = Number(aviatorWinThreshold);
       const res = await apiFetch('/admin/telegram/configure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -563,7 +628,9 @@ export const TelegramBotDesk: React.FC = () => {
           autoPostMegaWins,
           megaWinThreshold: Number.isFinite(thresholdNum) && thresholdNum > 0 ? thresholdNum : 500,
           autoPostKenoWins,
-          kenoWinThreshold: Number.isFinite(kenoThresholdNum) && kenoThresholdNum > 0 ? kenoThresholdNum : 500
+          kenoWinThreshold: Number.isFinite(kenoThresholdNum) && kenoThresholdNum > 0 ? kenoThresholdNum : 500,
+          autoPostAviatorWins,
+          aviatorWinThreshold: Number.isFinite(aviatorThresholdNum) && aviatorThresholdNum > 0 ? aviatorThresholdNum : 500
         })
       });
       const data = await res.json();
@@ -825,7 +892,8 @@ export const TelegramBotDesk: React.FC = () => {
                 {([
                   { id: 'bingo', label: '🍋 Bingo' },
                   { id: 'keno', label: '🎱 Fast Keno' },
-                  { id: 'dual', label: '👑 Dual VIP' }
+                  { id: 'aviator', label: '✈️ Aviator' },
+                  { id: 'dual', label: '👑 VIP All' }
                 ] as const).map(m => (
                   <button
                     key={m.id}
@@ -851,6 +919,21 @@ export const TelegramBotDesk: React.FC = () => {
                   disabled={isPostingKenoSpotlight}
                 >
                   {isPostingKenoSpotlight ? 'Posting Keno...' : '⚡ 1-Click Keno Spotlight'}
+                </button>
+                <button
+                  type="button"
+                  className="tg-btn"
+                  style={{
+                    padding: '5px 12px',
+                    fontSize: '12px',
+                    background: '#7f1d1d',
+                    color: '#fef2f2',
+                    borderColor: '#ef4444'
+                  }}
+                  onClick={() => void handlePostAviatorSpotlight()}
+                  disabled={isPostingAviatorSpotlight}
+                >
+                  {isPostingAviatorSpotlight ? 'Posting Aviator...' : '✈️ 1-Click Aviator Spotlight'}
                 </button>
               </div>
             </div>
@@ -989,6 +1072,7 @@ export const TelegramBotDesk: React.FC = () => {
                       { label: '🎁 Gift', url: '/assets/images/auth-gift.jpg' },
                       { label: '🍋 Bingo', url: '/assets/images/bingo-hero-banner.png' },
                       { label: '🎱 Keno', url: '/assets/images/fast-keno-hero-exact.png' },
+                      { label: '✈️ Aviator', url: '/assets/images/aviator.png' },
                       { label: '👑 VIP', url: '/assets/images/auth-hero.jpg' },
                       { label: '🚫 None', url: '' }
                     ].map(b => (
@@ -1352,6 +1436,27 @@ export const TelegramBotDesk: React.FC = () => {
                       onChange={e => setAutoPostKenoWins(e.target.checked)}
                     />
                     🎱 Auto-post Fast Keno Big Wins (?startapp=keno)
+                  </label>
+                </div>
+              </div>
+
+              <div className="tg-2c" style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--line)' }}>
+                <div>
+                  <label style={{ marginTop: 0 }}>Aviator Big-Win Auto-Post Threshold (ETB)</label>
+                  <input
+                    type="text"
+                    value={aviatorWinThreshold}
+                    onChange={e => setAviatorWinThreshold(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <label className="tg-pin" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={autoPostAviatorWins}
+                      onChange={e => setAutoPostAviatorWins(e.target.checked)}
+                    />
+                    ✈️ Auto-post Aviator Big Wins (?startapp=aviator)
                   </label>
                 </div>
               </div>
