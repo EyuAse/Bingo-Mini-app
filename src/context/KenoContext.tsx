@@ -221,7 +221,7 @@ export const KenoProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
     }
     if (Array.isArray(data.allActiveTickets)) {
-      setAllRoomTickets(data.allActiveTickets);
+      setAllRoomTickets(data.allActiveTickets.slice(0, 60));
     }
     if (data.recentAwaySettlement && data.recentAwaySettlement.roundNumber !== shownAwayRoundRef.current) {
       const away = data.recentAwaySettlement;
@@ -367,7 +367,7 @@ export const KenoProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (data?.ticket) {
         setAllRoomTickets(prev => {
           if (prev.some(t => t.ticketId === data.ticket.ticketId)) return prev;
-          return [data.ticket, ...prev];
+          return [data.ticket, ...prev].slice(0, 60);
         });
       }
     };
@@ -565,7 +565,7 @@ export const KenoProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               });
               setAllRoomTickets(prev => {
                 if (prev.some(t => t.ticketId === resp.ticket.ticketId)) return prev;
-                return [resp.ticket, ...prev];
+                return [resp.ticket, ...prev].slice(0, 60);
               });
             }
             const deductFromBonus = Math.min(walletBonus, stake);

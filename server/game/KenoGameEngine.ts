@@ -718,6 +718,9 @@ export class KenoGameEngine extends EventEmitter {
     const settledTickets: KenoTicket[] = [];
 
     try {
+      const userEntries: Array<{ userId: string; tickets: KenoTicket[]; userTotalWin: number }> = [];
+
+      // 1. Evaluate all tickets synchronously so aggregate totals are deterministic and race-free
       for (const [userId, tickets] of this.activeTickets.entries()) {
         let userTotalWin = 0;
         let userTotalBet = 0;
@@ -741,33 +744,6 @@ export class KenoGameEngine extends EventEmitter {
           if (ticket.payoutAmount > 0) {
             userTotalWin += ticket.payoutAmount;
             totalRoundPayout += ticket.payoutAmount;
-            try {
-              await this.wallet.creditWin(
-                userId,
-                ticket.payoutAmount,
-                this.currentRoundDbId,
-                ticket.ticketId,
-                this.currentRoundNumber
-              );
-            } catch (creditErr: any) {
-              console.error(`⚠️ [Fast Keno] creditWin error for user ${userId}, ticket ${ticket.ticketId}:`, creditErr?.message || creditErr);
-            }
-          }
-
-          if (ticket.ticketDbId) {
-            query(
-              `UPDATE keno_tickets 
-               SET hit_numbers = $1, hit_count = $2, multiplier = $3, payout_amount = $4, status = $5, settled_at = CURRENT_TIMESTAMP
-               WHERE id = $6`,
-              [
-                ticket.hitNumbers,
-                ticket.hitCount,
-                ticket.multiplier,
-                ticket.payoutAmount,
-                ticket.status,
-                ticket.ticketDbId
-              ]
-            ).catch(e => console.error(`⚠️ [Fast Keno] Ticket DB update error:`, e?.message));
           }
         }
 
@@ -779,26 +755,73 @@ export class KenoGameEngine extends EventEmitter {
           settledAt: Date.now()
         });
 
-        try {
-          const latestBalance = await this.wallet.getBalance(userId);
-          this.emit('player:settled', {
-            userId,
-            roundNumber: this.currentRoundNumber,
-            tickets,
-            userTotalWin,
-            balanceAfter: latestBalance.balance,
-            bonusAfter: latestBalance.bonus
-          });
-        } catch (balErr: any) {
-          console.warn(`⚠️ [Fast Keno] Balance fetch after settle failed for ${userId}:`, balErr?.message);
-          this.emit('player:settled', {
-            userId,
-            roundNumber: this.currentRoundNumber,
-            tickets,
-            userTotalWin
-          });
-        }
+        userEntries.push({ userId, tickets, userTotalWin });
       }
+
+      // 2. Credit winners & push balances in bounded parallel batches (concurrency = 8)
+      const KENO_SETTLE_CONCURRENCY = 8;
+      let nextUserIdx = 0;
+      const workerCount = Math.min(KENO_SETTLE_CONCURRENCY, userEntries.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextUserIdx < userEntries.length) {
+            const entry = userEntries[nextUserIdx++];
+            const { userId, tickets, userTotalWin } = entry;
+
+            for (const ticket of tickets) {
+              if (ticket.payoutAmount > 0) {
+                try {
+                  await this.wallet.creditWin(
+                    userId,
+                    ticket.payoutAmount,
+                    this.currentRoundDbId,
+                    ticket.ticketId,
+                    this.currentRoundNumber
+                  );
+                } catch (creditErr: any) {
+                  console.error(`⚠️ [Fast Keno] creditWin error for user ${userId}, ticket ${ticket.ticketId}:`, creditErr?.message || creditErr);
+                }
+              }
+
+              if (ticket.ticketDbId) {
+                query(
+                  `UPDATE keno_tickets 
+                   SET hit_numbers = $1, hit_count = $2, multiplier = $3, payout_amount = $4, status = $5, settled_at = CURRENT_TIMESTAMP
+                   WHERE id = $6`,
+                  [
+                    ticket.hitNumbers,
+                    ticket.hitCount,
+                    ticket.multiplier,
+                    ticket.payoutAmount,
+                    ticket.status,
+                    ticket.ticketDbId
+                  ]
+                ).catch(e => console.error(`⚠️ [Fast Keno] Ticket DB update error:`, e?.message));
+              }
+            }
+
+            try {
+              const latestBalance = await this.wallet.getBalance(userId);
+              this.emit('player:settled', {
+                userId,
+                roundNumber: this.currentRoundNumber,
+                tickets,
+                userTotalWin,
+                balanceAfter: latestBalance.balance,
+                bonusAfter: latestBalance.bonus
+              });
+            } catch (balErr: any) {
+              console.warn(`⚠️ [Fast Keno] Balance fetch after settle failed for ${userId}:`, balErr?.message);
+              this.emit('player:settled', {
+                userId,
+                roundNumber: this.currentRoundNumber,
+                tickets,
+                userTotalWin
+              });
+            }
+          }
+        })
+      );
 
       if (this.currentRoundDbId) {
         query(

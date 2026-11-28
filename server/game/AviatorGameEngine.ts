@@ -63,7 +63,27 @@ export interface AviatorRoundHistoryItem {
 
 const WAIT_DURATION_MS = 6000;
 const CRASH_DISPLAY_MS = 2800;
-const TICK_INTERVAL_MS = 120;
+const TICK_INTERVAL_MS = 180;
+const BETS_BROADCAST_COALESCE_MS = 300;
+const MAX_FEED_BROADCAST_ROWS = 60;
+const SETTLEMENT_CONCURRENCY = 8;
+
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const workerCount = Math.min(limit, items.length);
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(runners);
+}
 
 export class AviatorGameEngine extends EventEmitter {
   private phase: AviatorPhase = 'waiting';
@@ -90,6 +110,7 @@ export class AviatorGameEngine extends EventEmitter {
 
   private loopTimer: NodeJS.Timeout | null = null;
   private phaseTimeout: NodeJS.Timeout | null = null;
+  private betsBroadcastTimer: NodeJS.Timeout | null = null;
   private initialized: boolean = false;
   private isPaused: boolean = false;
 
@@ -97,7 +118,7 @@ export class AviatorGameEngine extends EventEmitter {
     const safeCount = Math.max(0, count);
     if (safeCount !== this.onlinePlayersCount) {
       this.onlinePlayersCount = safeCount;
-      this.emit('bets_update', this.getBetsBroadcastPayload());
+      this.scheduleBetsBroadcast(false);
     }
   }
 
@@ -215,7 +236,7 @@ export class AviatorGameEngine extends EventEmitter {
     // Global room state omits myBets & heavy history/prevBets arrays (-80% bandwidth)
     if (this.onlinePlayersCount > 0) {
       this.emit('state', this.getStateBroadcastPayload());
-      this.emit('bets_update', this.getBetsBroadcastPayload());
+      this.scheduleBetsBroadcast(true);
     }
 
     if (this.isPaused) {
@@ -294,9 +315,9 @@ export class AviatorGameEngine extends EventEmitter {
       }
     }
 
-    for (const bet of candidates) {
+    await runWithConcurrency(candidates, SETTLEMENT_CONCURRENCY, async (bet) => {
       await this.cashoutBet(bet.userId, bet.slotIndex, bet.autoCashout!);
-    }
+    });
   }
 
   private async handleCrash(): Promise<void> {
@@ -366,7 +387,7 @@ export class AviatorGameEngine extends EventEmitter {
         serverSeedHash: this.serverSeedHash,
         history: this.recentHistory.slice(0, 40)
       });
-      this.emit('bets_update', this.getBetsBroadcastPayload(realBetsCount > 0));
+      this.scheduleBetsBroadcast(true, realBetsCount > 0);
     }
 
     const finishedRoundNumber = this.roundNumber;
@@ -484,7 +505,7 @@ export class AviatorGameEngine extends EventEmitter {
     };
 
     this.realBets.set(key, betObj);
-    this.emit('bets_update', this.getBetsBroadcastPayload());
+    this.scheduleBetsBroadcast(false);
 
     return {
       success: true,
@@ -530,7 +551,7 @@ export class AviatorGameEngine extends EventEmitter {
       this.realBets.delete(key);
       await query(`UPDATE aviator_bets SET status = 'cancelled' WHERE id = $1`, [bet.id]);
       const wallet = await aviatorWalletAdapter.getBalance(resolvedId);
-      this.emit('bets_update', this.getBetsBroadcastPayload());
+      this.scheduleBetsBroadcast(false);
       return { success: true, balanceAfter: wallet.balance, bonusAfter: wallet.bonus };
     } finally {
       this.settlingKeys.delete(key);
@@ -598,7 +619,7 @@ export class AviatorGameEngine extends EventEmitter {
         balanceAfter: wallet.balance,
         bonusAfter: wallet.bonus
       });
-      this.emit('bets_update', this.getBetsBroadcastPayload());
+      this.scheduleBetsBroadcast(false);
 
       if (bet.bonusDeducted <= 0 && bet.realDeducted > 0 && payout > 0) {
         void telegramBotService
@@ -630,10 +651,38 @@ export class AviatorGameEngine extends EventEmitter {
     return `${clean[0]}***${clean[clean.length - 1]}`;
   }
 
-  private buildRealFeed(): AviatorFeedRow[] {
+  private scheduleBetsBroadcast(immediate: boolean = false, includePrev: boolean = false): void {
+    if (this.onlinePlayersCount <= 0) {
+      if (this.betsBroadcastTimer) {
+        clearTimeout(this.betsBroadcastTimer);
+        this.betsBroadcastTimer = null;
+      }
+      return;
+    }
+
+    if (immediate) {
+      if (this.betsBroadcastTimer) {
+        clearTimeout(this.betsBroadcastTimer);
+        this.betsBroadcastTimer = null;
+      }
+      this.emit('bets_update', this.getBetsBroadcastPayload(includePrev));
+      return;
+    }
+
+    if (this.betsBroadcastTimer) return;
+    this.betsBroadcastTimer = setTimeout(() => {
+      this.betsBroadcastTimer = null;
+      if (this.onlinePlayersCount > 0) {
+        this.emit('bets_update', this.getBetsBroadcastPayload(false));
+      }
+    }, BETS_BROADCAST_COALESCE_MS);
+  }
+
+  private buildRealFeed(limit: number = MAX_FEED_BROADCAST_ROWS): AviatorFeedRow[] {
     return Array.from(this.realBets.values())
       .filter((b) => b.status !== 'cancelled' && b.status !== 'refunded')
       .sort((a, b) => b.betAmount - a.betAmount)
+      .slice(0, limit)
       .map((b) => ({
         id: b.id,
         av: ['🙂', '#6d3ad0'],
@@ -646,17 +695,24 @@ export class AviatorGameEngine extends EventEmitter {
   }
 
   public getBetsBroadcastPayload(includePrev: boolean = false) {
-    const allBets = this.buildRealFeed();
-    const totalWin = allBets.reduce((sum, b) => sum + (b.win || 0), 0);
+    let totalBetsCount = 0;
+    let totalWin = 0;
+    for (const b of this.realBets.values()) {
+      if (b.status === 'cancelled' || b.status === 'refunded') continue;
+      totalBetsCount++;
+      if (b.payoutAmount) totalWin += b.payoutAmount;
+    }
+
+    const allBets = this.buildRealFeed(MAX_FEED_BROADCAST_ROWS);
     const payload: any = {
       allBets,
-      totalBetsCount: allBets.length,
+      totalBetsCount,
       totalWin: Number(totalWin.toFixed(2)),
       onlineCount: this.onlinePlayersCount
     };
     if (includePrev) {
       const prevTotalWin = this.prevFeedSnapshot.reduce((sum, b) => sum + (b.win || 0), 0);
-      payload.prevBets = this.prevFeedSnapshot;
+      payload.prevBets = this.prevFeedSnapshot.slice(0, MAX_FEED_BROADCAST_ROWS);
       payload.prevTotalBetsCount = this.prevTotalBetsCount;
       payload.prevTotalWin = Number(prevTotalWin.toFixed(2));
     }
@@ -768,6 +824,10 @@ export class AviatorGameEngine extends EventEmitter {
     if (this.phaseTimeout) {
       clearTimeout(this.phaseTimeout);
       this.phaseTimeout = null;
+    }
+    if (this.betsBroadcastTimer) {
+      clearTimeout(this.betsBroadcastTimer);
+      this.betsBroadcastTimer = null;
     }
   }
 }

@@ -17,7 +17,7 @@ if (!connectionString) {
 // and eliminate ~380 MB / 2 days of repetitive TLS/WebSocket handshakes.
 export const pool = new Pool({
   connectionString,
-  max: 10,
+  max: 20,
   idleTimeoutMillis: 300000, // 5 minutes (prevents reconnecting every 15s)
   connectionTimeoutMillis: 30000,
   allowExitOnIdle: false

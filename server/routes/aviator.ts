@@ -14,6 +14,10 @@ import type { AuthUser } from '../middleware/auth.ts';
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'lomi_bingo_super_secret_production_key_2026_et';
 
+const CACHE_TTL_MS = 5000;
+let prevBetsCache: { data: any; fetchedAt: number } | null = null;
+const topBetsCache = new Map<string, { data: any; fetchedAt: number }>();
+
 function getOptionalAuthUser(authHeader?: string): AuthUser | null {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   try {
@@ -62,6 +66,11 @@ router.get('/history', (_req, res) => {
 
 router.get('/previous-bets', async (_req, res) => {
   try {
+    const now = Date.now();
+    if (prevBetsCache && now - prevBetsCache.fetchedAt < CACHE_TTL_MS) {
+      return res.json(prevBetsCache.data);
+    }
+
     const roundRes = await query<any>(
       `SELECT id, round_number, crash_point, total_bets_count, total_wagered, total_payout, crashed_at
        FROM aviator_rounds
@@ -71,14 +80,16 @@ router.get('/previous-bets', async (_req, res) => {
     );
 
     if (roundRes.rows.length === 0) {
-      return res.json({
+      const payload = {
         success: true,
         roundNumber: null,
         crashPoint: null,
         totalBetsCount: 0,
         totalWin: 0,
         bets: []
-      });
+      };
+      prevBetsCache = { data: payload, fetchedAt: now };
+      return res.json(payload);
     }
 
     const r = roundRes.rows[0];
@@ -107,7 +118,7 @@ router.get('/previous-bets', async (_req, res) => {
       };
     });
 
-    return res.json({
+    const payload = {
       success: true,
       roundNumber: Number(r.round_number),
       crashPoint: parseFloat(r.crash_point || '0'),
@@ -115,7 +126,9 @@ router.get('/previous-bets', async (_req, res) => {
       totalWin: parseFloat(r.total_payout || '0'),
       crashedAt: r.crashed_at,
       bets
-    });
+    };
+    prevBetsCache = { data: payload, fetchedAt: now };
+    return res.json(payload);
   } catch (err: any) {
     console.error('❌ [API /aviator/previous-bets Error]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Failed to load previous round bets' });
@@ -155,6 +168,13 @@ router.get('/top-bets', async (req, res) => {
   try {
     const metric = String(req.query.metric || 'x');
     const period = String(req.query.period || 'day');
+    const cacheKey = `${metric}:${period}`;
+    const now = Date.now();
+    const cached = topBetsCache.get(cacheKey);
+    if (cached && now - cached.fetchedAt < CACHE_TTL_MS) {
+      return res.json(cached.data);
+    }
+
     const interval = period === 'year' ? '365 days' : period === 'month' ? '30 days' : '1 day';
 
     if (metric === 'rounds') {
@@ -166,7 +186,9 @@ router.get('/top-bets', async (req, res) => {
          LIMIT 20`,
         [interval]
       );
-      return res.json({ success: true, metric, period, rows: rRes.rows });
+      const payload = { success: true, metric, period, rows: rRes.rows };
+      topBetsCache.set(cacheKey, { data: payload, fetchedAt: now });
+      return res.json(payload);
     }
 
     const orderCol = metric === 'win' ? 'b.payout_amount' : 'b.cashout_multiplier';
@@ -188,7 +210,9 @@ router.get('/top-bets', async (req, res) => {
         player_name: masked
       };
     });
-    return res.json({ success: true, metric, period, rows });
+    const payload = { success: true, metric, period, rows };
+    topBetsCache.set(cacheKey, { data: payload, fetchedAt: now });
+    return res.json(payload);
   } catch (err: any) {
     console.error('❌ [API /aviator/top-bets Error]:', err?.message || err);
     return res.status(500).json({ success: false, error: err?.message || 'Failed to load top bets' });
