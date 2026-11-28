@@ -34,8 +34,13 @@ export const AdminPage: React.FC = () => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Full-bleed Enqu tabs manage their own .top bar (with sidebar reopen toggle).
-  // Remaining desks gain Enqu headers in Phases 3 & 4 while keeping full desktop nav in Phase 2.
-  const isEnquTab = activeTab === 'keno-dashboard' || activeTab === 'keno-ledger';
+  // Remaining operational desks gain Enqu headers in Phase 4.
+  const isEnquTab =
+    activeTab === 'overview' ||
+    activeTab === 'cartelas' ||
+    activeTab === 'bot-engine' ||
+    activeTab === 'keno-dashboard' ||
+    activeTab === 'keno-ledger';
 
   if (!isAuthenticated) {
     return <AdminPINModal />;
@@ -110,23 +115,17 @@ export const AdminPage: React.FC = () => {
               <div className="viewport-page-title-box">
                 <h2 className="viewport-page-main-heading">
                   <i className="fa-solid fa-bolt-lightning header-gold-bolt"></i>
-                  {activeTab === 'overview' && 'Dashboard & Operations Desk'}
                   {activeTab === 'cashier' && 'Cashier Approvals & Settlement Queue'}
                   {activeTab === 'cashflow' && 'Cash Flow & Revenue Analytics'}
                   {activeTab === 'users' && 'Player Accounts & Wallets Directory'}
                   {activeTab === 'bots' && '200 Bot Player Accounts & Wallets'}
-                  {activeTab === 'bot-engine' && 'Room 10 Dynamic Bot Engine (0-50 Control Desk)'}
-                  {activeTab === 'cartelas' && '400 Serial Cartela Cards Library'}
                   {activeTab === 'telegram-bot' && 'Telegram Bot & Ads Broadcast Center'}
                 </h2>
                 <p className="viewport-page-amharic-sub">
                   {activeTab === 'cashier' && 'ተወራራጅ ክፍያዎችን ያጽድቁ እና ገንዘቦችን በቀጥታ ባንክ ይላኩ'}
-                  {activeTab === 'overview' && 'የቀጥታ ጨዋታዎችን፣ የኮሚሽን ትርፍን እና የክፍያዎችን ፍሰት ይቆጣጠሩ'}
                   {activeTab === 'cashflow' && 'የቀን ተቀማጭ፣ የክፍያ ወጪ እና የተጣራ የሎሚ ቢንጎ ገቢ ዝርዝር'}
                   {activeTab === 'users' && 'የተመዘገቡ ተጫዋቾች፣ የዋሌት ቀሪ ሂሳብ እና የቦነስ ማበረታቻዎች'}
                   {activeTab === 'bots' && 'እውነተኛ የውሂብ ጎታ ያላቸው 200 የቦቶች ዋሌቶች፣ ራስ-ሰር ተወራራጅነት እና የቀጥታ አሸናፊነት መዝገብ'}
-                  {activeTab === 'bot-engine' && 'የክፍል 10 ተለዋዋጭ ቦቶች ቁጥጥር ማዕከል - ከ 0 እስከ 50 ቦቶች በቀጥታ ያስተካክሉ'}
-                  {activeTab === 'cartelas' && '400 የቢንጎ ካርቴላ ካርዶች ቤተ-መጽሐፍት'}
                   {activeTab === 'telegram-bot' && 'የቴሌግራም ቦት ማስተዋወቂያ፣ የቻናል ልጥፎች እና የተጠቃሚዎች ማስታወቂያ ማዕከል'}
                 </p>
               </div>
@@ -217,7 +216,7 @@ export const AdminPage: React.FC = () => {
                 }}
               >
                 {t.label}
-                {t.highlight && activeTab !== 'bot-engine' && (
+                {t.highlight && (activeTab as string) !== 'bot-engine' && (
                   <span style={{
                     backgroundColor: '#10b981',
                     color: '#ffffff',

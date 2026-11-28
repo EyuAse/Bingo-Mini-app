@@ -127,6 +127,8 @@ interface AdminContextType {
     totalPot?: number;
     winnerPayout?: number;
     realPlayerCount?: number;
+    targetBots?: number;
+    houseFee?: number;
   } | null;
 
   // 400 Cartelas
