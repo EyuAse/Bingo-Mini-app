@@ -335,7 +335,21 @@ const serveDistInStaging = process.env.SERVE_DIST_IN_STAGING === 'true' && fs.ex
 
 if (serveDistInStaging) {
   console.log('🧪 [Staging Static Server] Serving built frontend from dist/ (SERVE_DIST_IN_STAGING=true)');
-  app.use(express.static(distPath, { maxAge: '1h' }));
+  app.use(
+    express.static(distPath, {
+      index: false,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      }
+    })
+  );
   app.use((req, res, next) => {
     if (
       req.path.startsWith('/api') ||
@@ -344,8 +358,18 @@ if (serveDistInStaging) {
     ) {
       return next();
     }
+    // Never return index.html (200 text/html) for missing static/chunk assets
+    if (
+      req.path.startsWith('/assets/') ||
+      /\.(js|mjs|cjs|css|map|png|jpe?g|gif|webp|svg|ico|mp3|wav|ogg|woff2?|ttf|eot|json|wasm)$/i.test(req.path)
+    ) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.status(404).type('text/plain').send('Asset not found');
+    }
     if (req.method === 'GET' || req.method === 'HEAD') {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       return res.sendFile(distIndexFile);
     }
     next();

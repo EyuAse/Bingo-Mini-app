@@ -4,20 +4,33 @@ interface Props {
   children: ReactNode;
   fallback?: ReactNode;
   componentName?: string;
+  onBackToLobby?: () => void;
+  backLabel?: string;
 }
 
 interface State {
   hasError: boolean;
   error: Error | null;
+  hasRetriedReset: boolean;
+}
+
+function isChunkLoadError(error: Error | null): boolean {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  return (
+    error.name === 'ChunkLoadError' ||
+    /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|Loading CSS chunk|Unable to preload CSS|not a valid JavaScript MIME type/i.test(msg)
+  );
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
-    error: null
+    error: null,
+    hasRetriedReset: false
   };
 
-  public static getDerivedStateFromError(error: Error): State {
+  public static getDerivedStateFromError(error: Error): Partial<State> {
     return { hasError: true, error };
   }
 
@@ -26,7 +39,15 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public handleReset = () => {
-    this.setState({ hasError: false, error: null });
+    if (isChunkLoadError(this.state.error) || this.state.hasRetriedReset) {
+      try {
+        window.location.reload();
+        return;
+      } catch {
+        // Fallback to state reset if reload fails in restricted context
+      }
+    }
+    this.setState({ hasError: false, error: null, hasRetriedReset: true });
   };
 
   public render() {
@@ -55,22 +76,45 @@ export class ErrorBoundary extends Component<Props, State> {
           <p style={{ fontSize: '0.85rem', color: '#cbd5e1', margin: '0 0 16px 0', lineHeight: 1.4 }}>
             Something temporarily interrupted this view. Your balance and tickets remain 100% safe.
           </p>
-          <button
-            type="button"
-            onClick={this.handleReset}
-            style={{
-              padding: '10px 20px',
-              backgroundColor: '#16a34a',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              fontWeight: 700,
-              fontSize: '0.875rem',
-              cursor: 'pointer'
-            }}
-          >
-            🔄 Refresh View
-          </button>
+          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={this.handleReset}
+              style={{
+                padding: '10px 20px',
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                fontWeight: 700,
+                fontSize: '0.875rem',
+                cursor: 'pointer'
+              }}
+            >
+              🔄 Refresh View
+            </button>
+            {this.props.onBackToLobby && (
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, error: null, hasRetriedReset: false });
+                  this.props.onBackToLobby?.();
+                }}
+                style={{
+                  padding: '10px 16px',
+                  backgroundColor: 'rgba(148, 163, 184, 0.16)',
+                  color: '#e2e8f0',
+                  border: '1px solid rgba(148, 163, 184, 0.35)',
+                  borderRadius: '8px',
+                  fontWeight: 600,
+                  fontSize: '0.875rem',
+                  cursor: 'pointer'
+                }}
+              >
+                {this.props.backLabel || '← Back to Lobby'}
+              </button>
+            )}
+          </div>
         </div>
       );
     }

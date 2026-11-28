@@ -589,7 +589,8 @@ export const KenoPage: React.FC<KenoPageProps> = ({ onBackToLobby }) => {
 
   // Helper to render a ticket card (.tk)
   const renderTicketCard = (t: KenoTicket, idx: number, isMine = true) => {
-    const hits = t.selectedNumbers.filter(n => drawnBalls.includes(n));
+    const selNums = Array.isArray(t.selectedNumbers) ? t.selectedNumbers : [];
+    const hits = selNums.filter(n => drawnBalls.includes(n));
     const hasHit = hits.length > 0;
     const isSettlement = phase === 'settlement';
 
@@ -602,9 +603,9 @@ export const KenoPage: React.FC<KenoPageProps> = ({ onBackToLobby }) => {
         statusText = win % 1 === 0 ? String(win) : win.toFixed(2);
         statusCls = 'win';
       } else {
-        const p = PAY[t.selectedNumbers.length] || {};
+        const p = PAY[selNums.length] || {};
         const mult = p[hits.length] !== undefined ? p[hits.length] : 0;
-        const won = mult * t.betAmount;
+        const won = mult * (t.betAmount || 0);
         if (won > 0) {
           statusText = won % 1 === 0 ? String(won) : won.toFixed(2);
           statusCls = 'win';
@@ -624,7 +625,7 @@ export const KenoPage: React.FC<KenoPageProps> = ({ onBackToLobby }) => {
         <div className="id">{displayId}</div>
         <div className="slots">
           {Array.from({ length: 10 }, (_, i) => {
-            const v = t.selectedNumbers[i];
+            const v = selNums[i];
             const isHit = v && hits.includes(v);
             return (
               <span
@@ -729,7 +730,7 @@ export const KenoPage: React.FC<KenoPageProps> = ({ onBackToLobby }) => {
                       </div>
                       <div className="slots">
                         {Array.from({ length: 10 }, (_, i) => {
-                          const v = t.selectedNumbers[i];
+                          const v = (t.selectedNumbers || [])[i];
                           const isHit = v && hits.includes(v);
                           return (
                             <span key={i} className={v ? `f${isHit ? ' h' : ''}` : ''}>
@@ -1062,16 +1063,17 @@ export const KenoPage: React.FC<KenoPageProps> = ({ onBackToLobby }) => {
 
                 {/* Placed Bet Slides in Carousel */}
                 {activeTickets.map((t, idx) => {
-                  const p = PAY[t.selectedNumbers.length] || {};
+                  const selNums = Array.isArray(t.selectedNumbers) ? t.selectedNumbers : [];
+                  const p = PAY[selNums.length] || {};
                   const ks = Object.keys(p).map(Number).sort((a, b) => a - b);
-                  const mx = Math.max(...ks.map(k => p[k]));
+                  const mx = ks.length > 0 ? Math.max(...ks.map(k => p[k])) : 0;
                   return (
                     <div key={t.ticketId || idx} className="sl bet-slide">
                       <div className="help" onClick={() => openRulesModal('rules')}>
                         ?
                       </div>
                       <div className="pw">
-                        <b>{idx + 1}</b> Possible win <em>{fmt(mx * t.betAmount)}</em>
+                        <b>{idx + 1}</b> Possible win <em>{fmt(mx * (t.betAmount || 0))}</em>
                       </div>
                       <div className="odds">
                         <div className="oc">
@@ -1087,7 +1089,7 @@ export const KenoPage: React.FC<KenoPageProps> = ({ onBackToLobby }) => {
                       </div>
                       <div className="slotsrow">
                         {Array.from({ length: 10 }, (_, i) => {
-                          const v = t.selectedNumbers[i];
+                          const v = selNums[i];
                           return (
                             <span key={i} className={v ? 'f' : ''}>
                               {v || ''}
