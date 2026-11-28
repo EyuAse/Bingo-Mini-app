@@ -47,6 +47,7 @@ setupGameSockets(io);
 // Security & Body Parsers
 app.use(helmet({
   contentSecurityPolicy: false,
+  xFrameOptions: process.env.SERVE_DIST_IN_STAGING === 'true' ? false : { action: 'sameorigin' },
   crossOriginResourcePolicy: { policy: 'cross-origin' }
 }));
 
