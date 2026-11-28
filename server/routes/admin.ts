@@ -4,7 +4,7 @@ import { requireAdmin, AuthenticatedRequest } from '../middleware/auth.ts';
 import { io } from '../io.ts';
 import { gameEngine } from '../game/BingoGameEngine.ts';
 import { exportDatabaseBackup } from '../scripts/backup_database.ts';
-import adminKenoRouter from './admin_keno.ts';
+import { adminKenoRouter } from './admin_keno.ts';
 
 const router = Router();
 router.use('/keno', adminKenoRouter);
