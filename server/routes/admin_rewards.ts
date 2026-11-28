@@ -573,9 +573,9 @@ adminRewardsRouter.post('/drop/config', requireAdmin, async (req: AuthenticatedR
 function buildSegmentCondition(segment: string): string {
   switch (segment) {
     case 'active_24h':
-      return `AND u.updated_at >= NOW() - INTERVAL '24 hours'`;
+      return `AND EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.user_id = u.id AND wt.created_at >= NOW() - INTERVAL '24 hours')`;
     case 'active_7d':
-      return `AND u.updated_at >= NOW() - INTERVAL '7 days'`;
+      return `AND EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.user_id = u.id AND wt.created_at >= NOW() - INTERVAL '7 days')`;
     case 'depositors':
       return `AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
     case 'deposit_streak_2d':
@@ -605,7 +605,7 @@ function buildSegmentCondition(segment: string): string {
     case 'high_rollers_7d':
       return `AND COALESCE((SELECT SUM(dr.amount) FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved' AND dr.created_at >= NOW() - INTERVAL '7 days'), 0) >= 500`;
     case 'winback_inactive_7d':
-      return `AND u.updated_at < NOW() - INTERVAL '7 days' AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
+      return `AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved') AND NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.user_id = u.id AND wt.created_at >= NOW() - INTERVAL '7 days')`;
     case 'no_deposit_yet':
       return `AND NOT EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
     case 'all':
@@ -733,7 +733,8 @@ adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: Authentica
           if (!cfg.token) return;
           const meRes = await telegramBotService.getMe();
           const botUser = meRes.result?.username || 'LomiBingobot';
-          const playUrl = `https://t.me/${botUser}/play`;
+          const webAppUrl = cfg.webAppUrl && cfg.webAppUrl.startsWith('http') ? cfg.webAppUrl : '';
+          const fallbackUrl = `https://t.me/${botUser}?start=play`;
 
           for (const rec of tgTargets) {
             try {
@@ -744,8 +745,11 @@ adminRewardsRouter.post('/drop/distribute', requireAdmin, async (req: Authentica
                 `🎮 <b>Usable across ALL GAMES:</b> 75-Ball Bingo &amp; 80-Ball Fast Keno\n` +
                 `💰 <b>New Bonus Balance:</b> ${parseFloat(rec.new_bonus || '0').toFixed(2)} ETB\n\n` +
                 `Tap below to play now and turn your bonus into withdrawable cash! 👇`;
+              const btn = webAppUrl
+                ? { text: '🎮 Play Bingo & Keno Now', web_app: { url: webAppUrl } }
+                : { text: '🎮 Play Bingo & Keno Now', url: fallbackUrl };
               await telegramBotService.sendMessage(String(rec.telegram_id), msg, {
-                inlineKeyboard: [[{ text: '🎮 Play Bingo & Keno Now', url: playUrl }]],
+                inlineKeyboard: [[btn]],
                 disablePreview: true
               });
             } catch {}
@@ -829,7 +833,7 @@ adminRewardsRouter.post('/grant-percent', requireAdmin, async (req: Authenticate
     } else if (targetMode === 'depositors') {
       targetWhere = `AND EXISTS (SELECT 1 FROM deposit_requests dr WHERE dr.user_id = u.id AND dr.status = 'approved')`;
     } else if (targetMode === 'active_7d') {
-      targetWhere = `AND u.updated_at >= NOW() - INTERVAL '7 days'`;
+      targetWhere = `AND EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.user_id = u.id AND wt.created_at >= NOW() - INTERVAL '7 days')`;
     }
 
     const previewQuery = `
@@ -1146,10 +1150,14 @@ adminRewardsRouter.post('/drop/announce', requireAdmin, async (req: Authenticate
 
     const meRes = await telegramBotService.getMe();
     const botUser = meRes.result?.username || 'LomiBingobot';
-    const playUrl = `https://t.me/${botUser}/play`;
+    const channelPlayUrl = `https://t.me/${botUser}?start=play`;
+    const botPlayUrl = cfg.webAppUrl && cfg.webAppUrl.startsWith('http') ? cfg.webAppUrl : channelPlayUrl;
     const cleanTitle = String(title || '🎁 10 ETB All-Games Bonus Drop').trim();
     const cleanText = String(messageText).trim();
-    const cleanPhoto = photoUrl && String(photoUrl).trim() ? String(photoUrl).trim() : undefined;
+    let cleanPhoto = photoUrl && String(photoUrl).trim() ? String(photoUrl).trim() : undefined;
+    if (cleanPhoto && cleanPhoto.startsWith('/') && cfg.webAppUrl && cfg.webAppUrl.startsWith('http')) {
+      cleanPhoto = `${cfg.webAppUrl.replace(/\/$/, '')}${cleanPhoto}`;
+    }
 
     if (target === 'channel') {
       const r = await telegramBotService.broadcast({
@@ -1157,7 +1165,7 @@ adminRewardsRouter.post('/drop/announce', requireAdmin, async (req: Authenticate
         messageText: cleanText,
         photoUrl: cleanPhoto,
         buttonText,
-        buttonUrl: playUrl,
+        buttonUrl: channelPlayUrl,
         targetType: 'channel',
         targetId: cfg.channelId,
         pinMessage: Boolean(pinMessage)
@@ -1171,7 +1179,7 @@ adminRewardsRouter.post('/drop/announce', requireAdmin, async (req: Authenticate
         messageText: cleanText,
         photoUrl: cleanPhoto,
         buttonText,
-        buttonUrl: playUrl,
+        buttonUrl: botPlayUrl,
         targetType: 'all_users',
         crossPostChannel: false
       });
@@ -1184,7 +1192,7 @@ adminRewardsRouter.post('/drop/announce', requireAdmin, async (req: Authenticate
       messageText: cleanText,
       photoUrl: cleanPhoto,
       buttonText,
-      buttonUrl: playUrl,
+      buttonUrl: botPlayUrl,
       targetType: 'all_users',
       crossPostChannel: true,
       pinMessage: Boolean(pinMessage)

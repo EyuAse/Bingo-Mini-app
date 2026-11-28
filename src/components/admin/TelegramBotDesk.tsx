@@ -69,7 +69,7 @@ export const TelegramBotDesk: React.FC = () => {
 
   // Campaign Form State
   const [campaignTitle, setCampaignTitle] = useState<string>('Weekend 10,000 ETB Mega Pot Tournament! 🏆');
-  const [bannerUrl, setBannerUrl] = useState<string>('');
+  const [bannerUrl, setBannerUrl] = useState<string>('/assets/images/bingo-hero-banner.png');
   const [caption, setCaption] = useState<string>(
     '🎉 <b>Weekend Mega Pot Bingo Tournament!</b>\n\n' +
       '💰 Total prize: <b>10,000 ETB!</b>\n' +
@@ -120,7 +120,7 @@ export const TelegramBotDesk: React.FC = () => {
       name: `${registerBonus} ETB Welcome Bonus`,
       sub: 'Popular Gift · Amharic & English',
       title: `🎁 ${registerBonus} ETB Welcome Bonus for New Players!`,
-      banner: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80',
+      banner: '/assets/images/auth-gift.jpg',
       caption:
         '👋 <b>እንኳን ወደ ሎሚ ቢንጎ በደህና መጡ!</b> 🍋🎁\n' +
         `<b>${registerBonus} ETB Free Welcome Gift!</b>\n\n` +
@@ -136,7 +136,7 @@ export const TelegramBotDesk: React.FC = () => {
       name: '10,000 ETB Tournament',
       sub: 'Weekend Mega · Amharic & English',
       title: 'Weekend 10,000 ETB Mega Pot Tournament! 🏆',
-      banner: 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?w=800&auto=format&fit=crop&q=80',
+      banner: '/assets/images/bingo-hero-banner.png',
       caption:
         '🎉 <b>Weekend Mega Pot Bingo Tournament!</b>\n\n' +
         '💰 Total prize: <b>10,000 ETB!</b>\n' +
@@ -151,7 +151,7 @@ export const TelegramBotDesk: React.FC = () => {
       name: 'Deposit Boost',
       sub: 'Cashier Boost · Amharic & English',
       title: '⚡ Instant Telebirr & CBE Deposit Bonus!',
-      banner: 'https://images.unsplash.com/photo-1563013544-824ae1b704d3?w=800&auto=format&fit=crop&q=80',
+      banner: '/assets/images/fast-bingo-exact-hero.jpg',
       caption:
         '⚡ <b>ልዩ የተቀማጭ ቦነስ አቅርቦት!</b> 🍋💵\n\n' +
         '💳 በቴሌብር ወይም በሲቢኢ ብር ተቀማጭ ሲያደርጉ <b>ፈጣን ማረጋገጫ</b> ያግኙ!\n' +
@@ -167,7 +167,7 @@ export const TelegramBotDesk: React.FC = () => {
       name: 'Prime-Time Peak',
       sub: 'Evening Rush · Amharic & English',
       title: '🌙 Prime-Time Peak Arena — 400–500 ETB Pots!',
-      banner: '',
+      banner: '/assets/images/auth-hero.jpg',
       caption:
         '🌙 <b>የምሽቱ ልዩ የቢንጎ እና ኬኖ ሰዓት!</b> 🍋✨\n\n' +
         '🔥 በ10 ብር ክፍል ውስጥ ከ40–50 ተጫዋቾች ጋር <b>ትልቅ ድል</b> ይጠብቅዎታል!\n' +
@@ -183,7 +183,7 @@ export const TelegramBotDesk: React.FC = () => {
       name: 'Fast Keno VIP Arena',
       sub: '80-Ball Luxury · ?startapp=keno',
       title: '🎱 LOMI FAST KENO — VIP 80-Ball Arena Live!',
-      banner: 'https://images.unsplash.com/photo-1596838132731-3301c3fd4317?w=800&auto=format&fit=crop&q=80',
+      banner: '/assets/images/fast-keno-hero-exact.png',
       caption:
         '🎱 <b>ሎሚ ፈጣን ኬኖ — VIP 80-ኳስ አሬና!</b> ✨💎\n\n' +
         '🎯 ከ1 እስከ 10 እድለኛ ቁጥሮችን ይምረጡ — በየ60 ሰከንዱ አዲስ እጣ!\n' +
@@ -199,7 +199,7 @@ export const TelegramBotDesk: React.FC = () => {
       name: '10,000x Keno Jackpot',
       sub: 'High-Roller Spotlight · ?startapp=keno',
       title: '💎 10,000x Fast Keno Jackpot Spotlight!',
-      banner: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?w=800&auto=format&fit=crop&q=80',
+      banner: '/assets/images/fast-keno-hero-exact.png',
       caption:
         '💎 <b>10,000x የፈጣን ኬኖ ጃክፖት!</b> 🎱🔥\n\n' +
         '💰 10 ብር ብቻ መድበው እስከ <b>100,000 ETB</b> ድረስ ያሸንፉ!\n' +
@@ -513,13 +513,20 @@ export const TelegramBotDesk: React.FC = () => {
       const targetType = targetDest === 'channel' ? 'channel' : targetDest === 'test' ? 'test' : 'all_users';
       const targetId = targetDest === 'channel' ? channelInput.trim() : undefined;
 
+      const rawBanner = bannerUrl.trim();
+      const resolvedPhoto = rawBanner
+        ? rawBanner.startsWith('/')
+          ? `${(webAppUrlInput.trim() || window.location.origin).replace(/\/$/, '')}${rawBanner}`
+          : rawBanner
+        : undefined;
+
       const res = await apiFetch('/admin/telegram/broadcast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: campaignTitle.trim() || 'Lomi Bingo Promotion',
           messageText: caption.trim(),
-          photoUrl: bannerUrl.trim() || undefined,
+          photoUrl: resolvedPhoto,
           buttonText: btnText.trim() || '🎮 Play Lomi Bingo',
           buttonUrl: btnUrl.trim() || undefined,
           targetType,
@@ -977,10 +984,29 @@ export const TelegramBotDesk: React.FC = () => {
                   <label htmlFor="tf_banner">
                     Banner image URL <span className="tg-hint">Optional</span>
                   </label>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                    {[
+                      { label: '🎁 Gift', url: '/assets/images/auth-gift.jpg' },
+                      { label: '🍋 Bingo', url: '/assets/images/bingo-hero-banner.png' },
+                      { label: '🎱 Keno', url: '/assets/images/fast-keno-hero-exact.png' },
+                      { label: '👑 VIP', url: '/assets/images/auth-hero.jpg' },
+                      { label: '🚫 None', url: '' }
+                    ].map(b => (
+                      <button
+                        key={b.label}
+                        type="button"
+                        className={`tg-btn ${bannerUrl === b.url ? 'k' : ''}`}
+                        style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                        onClick={() => setBannerUrl(b.url)}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
                   <input
                     type="text"
                     id="tf_banner"
-                    placeholder="https://... or leave empty for default gradient"
+                    placeholder="https://... or /assets/images/..."
                     value={bannerUrl}
                     onChange={e => setBannerUrl(e.target.value)}
                   />
@@ -1106,14 +1132,15 @@ export const TelegramBotDesk: React.FC = () => {
 
                   <div className="tg-wall">
                     <div className="tg-bub">
-                      <div
-                        className="tg-img"
-                        style={
-                          bannerUrl
-                            ? { backgroundImage: `url(${bannerUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-                            : undefined
-                        }
-                      />
+                      <div className="tg-img" style={{ overflow: 'hidden' }}>
+                        {bannerUrl.trim() && (
+                          <img
+                            src={bannerUrl}
+                            alt="Campaign banner preview"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        )}
+                      </div>
                       <div
                         className="tg-bc"
                         dangerouslySetInnerHTML={{ __html: formatPreviewHtml(caption) }}

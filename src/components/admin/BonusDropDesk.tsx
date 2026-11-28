@@ -578,6 +578,54 @@ export const BonusDropDesk: React.FC = () => {
               ))}
             </div>
 
+            {/* Interactive Visual Banner Picker & URL */}
+            <div style={{ marginBottom: '10px', padding: '10px', background: 'var(--panel)', borderRadius: '12px' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mute)', marginBottom: '6px' }}>
+                🖼️ Interactive Promo Banner Image
+              </div>
+              <div className="row" style={{ gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                {[
+                  { label: '🎁 10 ETB Gift', url: '/assets/images/auth-gift.jpg' },
+                  { label: '🍋 Bingo Hero', url: '/assets/images/bingo-hero-banner.png' },
+                  { label: '🎱 Fast Keno', url: '/assets/images/fast-keno-hero-exact.png' },
+                  { label: '👑 VIP Casino', url: '/assets/images/auth-hero.jpg' },
+                  { label: '🚫 Text Only', url: '' }
+                ].map(preset => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="enqu-btn-secondary"
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '11.5px',
+                      background: bannerImageUrl === preset.url ? 'var(--ink)' : undefined,
+                      color: bannerImageUrl === preset.url ? '#fff' : undefined
+                    }}
+                    onClick={() => setBannerImageUrl(preset.url)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                className="enqu-panel-input"
+                style={{ width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                value={bannerImageUrl}
+                onChange={e => setBannerImageUrl(e.target.value)}
+                placeholder="Custom Banner Image URL (https://... or /assets/images/...)"
+              />
+              {bannerImageUrl.trim() && (
+                <div style={{ marginTop: '8px', borderRadius: '10px', overflow: 'hidden', maxHeight: '110px', border: '1px solid var(--line)' }}>
+                  <img
+                    src={bannerImageUrl}
+                    alt="Promo banner preview"
+                    style={{ width: '100%', height: '110px', objectFit: 'cover', display: 'block' }}
+                  />
+                </div>
+              )}
+            </div>
+
             <input
               type="text"
               className="enqu-panel-input"

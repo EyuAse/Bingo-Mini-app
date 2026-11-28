@@ -45,7 +45,12 @@ export const GamesPage: React.FC = () => {
   } | null>(null);
   const [isClaimingDrop, setIsClaimingDrop] = useState<boolean>(false);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  const lastAutoRefreshKeyRef = React.useRef<string>('');
+  const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);
+  const lastAutoRefreshAttemptRef = React.useRef<{ key: string; count: number; lastAt: number }>({
+    key: '',
+    count: 0,
+    lastAt: 0
+  });
 
   useEffect(() => {
     let active = true;
@@ -72,6 +77,9 @@ export const GamesPage: React.FC = () => {
       .getStatus()
       .then(res => {
         if (active && res?.success) {
+          if (res.serverNow) {
+            setServerOffsetMs(new Date(res.serverNow).getTime() - Date.now());
+          }
           setDropStatus(res);
         }
       })
@@ -81,12 +89,13 @@ export const GamesPage: React.FC = () => {
     return () => { active = false; };
   }, [isAuthenticated, user?.id]);
 
-  // 1-second live FOMO countdown ticker & single-shot 00:00:00 auto-flip
+  // 1-second live FOMO countdown ticker & server-synced 00:00:00 auto-flip with bounded retry
   useEffect(() => {
     if (!dropStatus?.active || !dropStatus.campaign) return;
     const timer = setInterval(() => {
-      const now = Date.now();
-      setNowTick(now);
+      const clientNow = Date.now();
+      setNowTick(clientNow);
+      const syncedNow = clientNow + serverOffsetMs;
 
       const camp = dropStatus.campaign!;
       const targetStr =
@@ -97,14 +106,26 @@ export const GamesPage: React.FC = () => {
           : camp.windowEnd;
       if (targetStr) {
         const targetMs = new Date(targetStr).getTime();
-        if (targetMs > 0 && now >= targetMs) {
+        if (targetMs > 0 && syncedNow >= targetMs) {
           const transitionKey = `${dropStatus.state}:${targetStr}`;
-          if (lastAutoRefreshKeyRef.current !== transitionKey) {
-            lastAutoRefreshKeyRef.current = transitionKey;
+          const prev = lastAutoRefreshAttemptRef.current;
+          const sameKey = prev.key === transitionKey;
+          const count = sameKey ? prev.count : 0;
+          if (count < 4 && clientNow - prev.lastAt >= 1500) {
+            lastAutoRefreshAttemptRef.current = {
+              key: transitionKey,
+              count: count + 1,
+              lastAt: clientNow
+            };
             apiClient.bonusDrop
               .getStatus()
               .then(res => {
-                if (res?.success) setDropStatus(res);
+                if (res?.success) {
+                  if (res.serverNow) {
+                    setServerOffsetMs(new Date(res.serverNow).getTime() - Date.now());
+                  }
+                  setDropStatus(res);
+                }
               })
               .catch(() => {});
           }
@@ -112,7 +133,7 @@ export const GamesPage: React.FC = () => {
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [dropStatus?.active, dropStatus?.state, dropStatus?.nextClaimAt, dropStatus?.campaign]);
+  }, [dropStatus?.active, dropStatus?.state, dropStatus?.nextClaimAt, dropStatus?.campaign, serverOffsetMs]);
 
   const handleClaimBonusDrop = async () => {
     if (isClaimingDrop) return;
@@ -169,7 +190,7 @@ export const GamesPage: React.FC = () => {
               ? dropStatus.nextClaimAt
               : camp.windowEnd;
           const targetMs = targetTimeStr ? new Date(targetTimeStr).getTime() : 0;
-          const remainingMs = targetMs > 0 ? Math.max(0, targetMs - nowTick) : 0;
+          const remainingMs = targetMs > 0 ? Math.max(0, targetMs - (nowTick + serverOffsetMs)) : 0;
           const countdownText = targetMs > 0 ? formatCountdown(remainingMs) : '';
           const minGames = camp.minGamesRequired || 0;
           const gamesPlayed = dropStatus.recentGamesPlayed || 0;

@@ -633,14 +633,23 @@ export class TelegramBotService {
           // so Telegram natively opens the in-app Mini App modal instead of prompting an external browser link.
           let channelBtnUrl = (opts.buttonUrl || '').trim();
           if (!channelBtnUrl || channelBtnUrl.includes('onrender.com') || channelBtnUrl.includes('workers.dev') || channelBtnUrl.includes('pages.dev') || channelBtnUrl === cfg.webAppUrl) {
-            channelBtnUrl = `https://t.me/${botUser}/play`;
+            channelBtnUrl = `https://t.me/${botUser}?start=play`;
           }
           inlineKeyboard.push([
             { text: opts.buttonText, url: channelBtnUrl }
           ]);
         } else {
           // In direct 1-on-1 chats between user and bot, web_app is fully supported
-          const isPlayAction = opts.buttonText.toLowerCase().includes('play') || opts.buttonText.toLowerCase().includes('bingo') || opts.buttonText.toLowerCase().includes('game') || opts.buttonText.toLowerCase().includes('bonus');
+          const btnLower = opts.buttonText.toLowerCase();
+          const isPlayAction =
+            btnLower.includes('play') ||
+            btnLower.includes('bingo') ||
+            btnLower.includes('keno') ||
+            btnLower.includes('game') ||
+            btnLower.includes('bonus') ||
+            btnLower.includes('claim') ||
+            btnLower.includes('open') ||
+            btnLower.includes('drop');
           if (isPlayAction) {
             // Telegram Bot API Rule: web_app.url MUST be an HTTPS web page (e.g. cfg.webAppUrl), NEVER a t.me link!
             let startParam: string | undefined;
@@ -977,7 +986,7 @@ export class TelegramBotService {
         if (opts.buttonText) {
           let channelBtnUrl = (opts.buttonUrl || '').trim();
           if (!channelBtnUrl || channelBtnUrl.includes('onrender.com') || channelBtnUrl.includes('workers.dev') || channelBtnUrl.includes('pages.dev') || channelBtnUrl === cfg.webAppUrl) {
-            channelBtnUrl = `https://t.me/${botUser}/play`;
+            channelBtnUrl = `https://t.me/${botUser}?start=play`;
           }
           channelKeyboard.push([{ text: opts.buttonText, url: channelBtnUrl }]);
         }
