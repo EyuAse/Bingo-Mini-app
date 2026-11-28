@@ -4,19 +4,22 @@ import { AdminPINModal } from '../components/admin/AdminPINModal.tsx';
 import { AdminSidebar, AdminTab } from '../components/admin/AdminSidebar.tsx';
 import { DashboardOverview } from '../components/admin/DashboardOverview.tsx';
 import { CashierDesk } from '../components/admin/CashierDesk.tsx';
-import { CashFlowAnalytics } from '../components/admin/CashFlowAnalytics.tsx';
+import { CashflowDesk } from '../components/admin/CashflowDesk.tsx';
 import { PlayerAccountsDesk } from '../components/admin/PlayerAccountsDesk.tsx';
 import { BotAccountsDesk } from '../components/admin/BotAccountsDesk.tsx';
 import { CartelasDesk } from '../components/admin/CartelasDesk.tsx';
 import { KenoAdminDesk } from '../components/admin/KenoAdminDesk.tsx';
 import { TelegramBotDesk } from '../components/admin/TelegramBotDesk.tsx';
 import { BotEngineControllerDesk } from '../components/admin/BotEngineControllerDesk.tsx';
+import { OfficialAccountsDesk } from '../components/admin/OfficialAccountsDesk.tsx';
 import '../styles/admin-enqu.css';
+import '../styles/admin-official-accounts.css';
 
 const TAB_TITLES: Record<AdminTab, string> = {
   overview: '📊 Dashboard',
-  cashflow: '📈 Cash Flow & Revenue',
-  cashier: '📥 Cashier Queue',
+  cashflow: '📈 Cash-flow & reward alert',
+  cashier: '📥 P2P Cashier',
+  'official-accounts': '🏛️ Official Accounts',
   users: '👥 Player Accounts',
   'bot-engine': '🎚️ Bot Engine (0-50)',
   bots: '🤖 200 Bot Accounts',
@@ -79,7 +82,8 @@ export const AdminPage: React.FC = () => {
         <main className="admin-tab-content enqu-overview-mode">
           {activeTab === 'overview' && <DashboardOverview onNavigateTab={setActiveTab} />}
           {activeTab === 'cashier' && <CashierDesk />}
-          {activeTab === 'cashflow' && <CashFlowAnalytics />}
+          {activeTab === 'official-accounts' && <OfficialAccountsDesk />}
+          {activeTab === 'cashflow' && <CashflowDesk />}
           {activeTab === 'users' && <PlayerAccountsDesk />}
           {activeTab === 'bots' && <BotAccountsDesk />}
           {activeTab === 'bot-engine' && <BotEngineControllerDesk />}

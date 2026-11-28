@@ -251,12 +251,35 @@ export const apiClient = {
       }>(res);
     },
 
+    async getDepositAccounts() {
+      const res = await fetch(`${API_BASE}/wallet/deposit-accounts`, {
+        cache: 'no-store'
+      });
+      return handleResponse<{
+        success: boolean;
+        accounts: Array<{
+          id: string;
+          provider: 'Telebirr' | 'CBE' | 'M-Pesa';
+          serviceName: string;
+          accountTitle: string;
+          accountNumber: string;
+          formattedNumber: string;
+          accountName: string;
+          badge?: string;
+          isPrimary: boolean;
+          maxPerDeposit: number;
+        }>;
+      }>(res);
+    },
+
     async deposit(payload: {
       amount: number;
-      paymentMethod: 'Telebirr' | 'CBE';
+      paymentMethod: 'Telebirr' | 'CBE' | 'M-Pesa';
       playerPhone: string;
       transactionRef?: string;
       receiptImage?: string;
+      targetAccountId?: string;
+      targetAccountNumber?: string;
     }) {
       const res = await fetch(`${API_BASE}/wallet/deposit`, {
         method: 'POST',
@@ -646,6 +669,235 @@ export const apiClient = {
         body: JSON.stringify(payload)
       });
       return handleResponse<{ success: boolean; featureFlag: any; snapshot: any }>(res);
+    },
+
+    // --- Official Deposit Accounts (Rails) ---
+    async getOfficialAccounts() {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; stats: any; accounts: any[] }>(res);
+    },
+
+    async createOfficialAccount(payload: {
+      provider: string;
+      accountNumber: string;
+      accountName: string;
+      accountTitle?: string;
+      ownerLabel?: string;
+      badge?: string;
+      dailyLimit?: number;
+      maxPerDeposit?: number;
+      autoPauseAtDailyLimit?: boolean;
+      displayOrder?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async updateOfficialAccount(
+      id: string,
+      payload: {
+        provider?: string;
+        accountNumber?: string;
+        accountName?: string;
+        accountTitle?: string;
+        ownerLabel?: string;
+        badge?: string;
+        dailyLimit?: number;
+        maxPerDeposit?: number;
+        autoPauseAtDailyLimit?: boolean;
+        displayOrder?: number;
+        changeReason?: string;
+      }
+    ) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async toggleOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/toggle`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async toggleOfficialAccountAutoPause(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/auto-pause`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async verifyOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/verify`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async setPrimaryOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/primary`, {
+        method: 'PATCH',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async deactivateOfficialAccount(id: string, reason: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/deactivate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify({ reason })
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async reactivateOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}/reactivate`, {
+        method: 'POST',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; account: any; message?: string }>(res);
+    },
+
+    async deleteOfficialAccount(id: string) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/official-accounts/${id}`, {
+        method: 'DELETE',
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; message?: string }>(res);
+    },
+
+    // --- P2P Cashier & Cashflow Surveillance ---
+    async getCashierLedger(params?: {
+      timeframe?: string;
+      rail?: string;
+      status?: string;
+      type?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params?.timeframe) qs.set('timeframe', params.timeframe);
+      if (params?.rail) qs.set('rail', params.rail);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.type) qs.set('type', params.type);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const res = await fetch(`${API_BASE}/admin/cashier-ledger?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      const data = await handleResponse<{
+        success: boolean;
+        stats: any;
+        tabCounts: { all: number; pending: number; approved: number; rejected: number };
+        pagination: { totalCount: number; page: number; limit: number; totalPages: number };
+        transactions: any[];
+      }>(res);
+      if (data && Array.isArray(data.transactions)) {
+        data.transactions = data.transactions.map((tx: any) => ({
+          ...tx,
+          receiptImage: tx.receiptImage && tx.receiptImage.startsWith('/')
+            ? `${getBackendOrigin()}${tx.receiptImage}`
+            : tx.receiptImage
+        }));
+      }
+      return data;
+    },
+
+    async getCashflowKPIs(params: { period?: string; from?: string; to?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      const res = await fetch(`${API_BASE}/admin/cashflow/kpis?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; period: any; kpis: any }>(res);
+    },
+
+    async getCashflowTrend(params: { period?: string; from?: string; to?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      const res = await fetch(`${API_BASE}/admin/cashflow/trend?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; buckets: any[] }>(res);
+    },
+
+    async getCashflowStream(params: {
+      period?: string;
+      from?: string;
+      to?: string;
+      flow?: string;
+      category?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      if (params.flow) qs.set('flow', params.flow);
+      if (params.category) qs.set('category', params.category);
+      if (params.search) qs.set('search', params.search);
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      const res = await fetch(`${API_BASE}/admin/cashflow/stream?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; transactions: any[]; pagination: any }>(res);
+    },
+
+    async getCashflowGamingBreakdown(params: { period?: string; from?: string; to?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.period) qs.set('period', params.period);
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      const res = await fetch(`${API_BASE}/admin/cashflow/gaming-breakdown?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; rooms: any[] }>(res);
+    },
+
+    async getCashflowTreasuryBalance() {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/cashflow/treasury-balance`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; balanceSheet: any }>(res);
     }
   },
 

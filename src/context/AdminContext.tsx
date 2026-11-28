@@ -35,7 +35,7 @@ export interface TransactionRequest {
   userId: string;
   userName: string;
   phone: string;
-  method: 'Telebirr' | 'CBE';
+  method: 'Telebirr' | 'CBE' | 'M-Pesa';
   type: 'deposit' | 'withdrawal';
   amount: number;
   accountNumber: string;
@@ -159,7 +159,7 @@ interface AdminContextType {
     userName: string,
     phone: string,
     amount: number,
-    method: 'Telebirr' | 'CBE',
+    method: 'Telebirr' | 'CBE' | 'M-Pesa',
     accountNumber: string,
     receiptImage?: string,
     customRef?: string
@@ -169,7 +169,7 @@ interface AdminContextType {
     userName: string,
     phone: string,
     amount: number,
-    method: 'Telebirr' | 'CBE',
+    method: 'Telebirr' | 'CBE' | 'M-Pesa',
     accountNumber: string
   ) => void;
 
@@ -707,7 +707,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     userName: string,
     phone: string,
     amount: number,
-    method: 'Telebirr' | 'CBE',
+    method: 'Telebirr' | 'CBE' | 'M-Pesa',
     accountNumber: string,
     receiptImage?: string,
     customRef?: string
@@ -742,7 +742,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     userName: string,
     phone: string,
     amount: number,
-    method: 'Telebirr' | 'CBE',
+    method: 'Telebirr' | 'CBE' | 'M-Pesa',
     accountNumber: string
   ) => {
     const finalRef = `WD-${method === 'Telebirr' ? 'TB' : 'CBE'}-${Math.floor(100000 + Math.random() * 900000)}`;

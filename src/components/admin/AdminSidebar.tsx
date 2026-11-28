@@ -6,6 +6,7 @@ export type AdminTab =
   | 'overview'
   | 'cashflow'
   | 'cashier'
+  | 'official-accounts'
   | 'users'
   | 'bots'
   | 'bot-engine'
@@ -130,13 +131,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       urgentBadge: pendingCount > 0,
       badge: pendingCount > 0 ? pendingCount : undefined,
       subItems: [
-        { id: 'cashflow', label: 'Cash Flow & Revenue', statusTag: 'Live' },
+        { id: 'cashflow', label: 'Cash-flow & reward alert', statusTag: 'Live' },
         {
           id: 'cashier',
-          label: 'Cashier Queue',
+          label: 'P2P Cashier',
           badge: pendingCount > 0 ? pendingCount : undefined,
           urgentBadge: pendingCount > 0
-        }
+        },
+        { id: 'official-accounts', label: 'Official Accounts', statusTag: 'Rails' }
       ]
     },
     {
