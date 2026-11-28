@@ -19,6 +19,9 @@ interface AuthContextType {
   concurrentSessionNotice: { reason: string; message: string } | null;
   dismissConcurrentSessionNotice: () => void;
   reclaimSessionOnThisDevice: () => Promise<void>;
+  suspensionNotice: { reason: string } | null;
+  dismissSuspensionNotice: () => void;
+  checkSuspensionStatus: () => Promise<boolean>;
   sendOtp: (phone: string) => Promise<OtpChallengeResponse>;
   verifyOtp: (phone: string, code: string) => OtpVerificationResult;
   register: (payload: RegisterPayload) => Promise<User>;
@@ -108,10 +111,192 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
   const [isFirstTimeTelegramUser, setIsFirstTimeTelegramUser] = useState<boolean>(false);
   const [concurrentSessionNotice, setConcurrentSessionNotice] = useState<{ reason: string; message: string } | null>(null);
+  const [suspensionNotice, setSuspensionNotice] = useState<{ reason: string } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const stored = localStorage.getItem('lomi_user');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.status === 'suspended') {
+          return { reason: parsed.suspendReason || 'Account suspended by compliance.' };
+        }
+      }
+    } catch {}
+    return null;
+  });
 
   const dismissConcurrentSessionNotice = () => {
     setConcurrentSessionNotice(null);
   };
+
+  const dismissSuspensionNotice = () => {
+    setSuspensionNotice(null);
+  };
+
+  const checkSuspensionStatus = async (): Promise<boolean> => {
+    try {
+      const storedToken = localStorage.getItem('lomi_auth_token');
+      const storedUser = localStorage.getItem('lomi_user');
+      let targetUserId: string | undefined = user?.id || (user?.telegramId ? String(user.telegramId) : undefined);
+
+      if (!targetUserId && storedUser) {
+        try {
+          const parsed = JSON.parse(storedUser);
+          targetUserId = parsed?.id || (parsed?.telegramId ? String(parsed.telegramId) : undefined);
+        } catch {}
+      }
+
+      if (targetUserId) {
+        const statusRes = await apiClient.auth.checkStatus(targetUserId);
+        if (statusRes && statusRes.success) {
+          if (statusRes.isSuspended || statusRes.status === 'suspended') {
+            const reason = statusRes.suspendReason || 'Account suspended by compliance.';
+            setSuspensionNotice({ reason });
+            setUser(prev => {
+              if (!prev) return null;
+              const updated = { ...prev, status: 'suspended' as const, suspendReason: reason };
+              try { localStorage.setItem('lomi_user', JSON.stringify(updated)); } catch {}
+              return updated;
+            });
+            return false;
+          } else {
+            setSuspensionNotice(null);
+            setUser(prev => {
+              if (!prev) return null;
+              const updated = { ...prev, status: 'active' as const, suspendReason: undefined };
+              try { localStorage.setItem('lomi_user', JSON.stringify(updated)); } catch {}
+              return updated;
+            });
+            return true;
+          }
+        }
+      }
+
+      if (storedToken) {
+        const meRes = await apiClient.auth.getMe();
+        if (meRes && meRes.user) {
+          if (meRes.user.status === 'suspended') {
+            const reason = meRes.user.suspendReason || 'Account suspended by compliance.';
+            setSuspensionNotice({ reason });
+            setUser(prev => prev ? { ...prev, status: 'suspended', suspendReason: reason } : null);
+            return false;
+          } else {
+            setSuspensionNotice(null);
+            setUser(prev => {
+              if (!prev) return null;
+              const updated = { ...prev, status: 'active' as const, suspendReason: undefined };
+              try { localStorage.setItem('lomi_user', JSON.stringify(updated)); } catch {}
+              return updated;
+            });
+            return true;
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err?.message?.includes('ACCOUNT_SUSPENDED')) {
+        return false;
+      }
+      console.warn('Silent suspension re-check notice:', err);
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    const unsubResume = socketService.onForegroundResume(() => {
+      void checkSuspensionStatus();
+    });
+    const onApiSuspended = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      const reason = detail?.reason || 'Account suspended by compliance.';
+      setSuspensionNotice({ reason });
+      setUser(prev => {
+        if (!prev) return null;
+        const updated = { ...prev, status: 'suspended' as const, suspendReason: reason };
+        try { localStorage.setItem('lomi_user', JSON.stringify(updated)); } catch {}
+        return updated;
+      });
+    };
+    window.addEventListener('lomi_account_suspended', onApiSuspended);
+    return () => {
+      unsubResume();
+      window.removeEventListener('lomi_account_suspended', onApiSuspended);
+    };
+  }, [user?.id]);
+
+  // Real-time Account Suspension & Socket User Binding
+  useEffect(() => {
+    if (user?.id) {
+      socketService.setAuthenticatedUser(user.id, user.fullName);
+      socketService.connect();
+    }
+
+    const handleSuspended = (data: any) => {
+      const reason = data?.reason || 'Account under compliance review';
+      setSuspensionNotice({ reason });
+      setUser(prev => {
+        if (!prev) return null;
+        const updated = { ...prev, status: 'suspended' as const, suspendReason: reason };
+        try { localStorage.setItem('lomi_user', JSON.stringify(updated)); } catch {}
+        return updated;
+      });
+    };
+
+    const handleActivated = () => {
+      setSuspensionNotice(null);
+      setUser(prev => {
+        if (!prev) return null;
+        const updated = { ...prev, status: 'active' as const, suspendReason: undefined };
+        try { localStorage.setItem('lomi_user', JSON.stringify(updated)); } catch {}
+        return updated;
+      });
+    };
+
+    const unsubGeneric = socketService.on('user_account_suspended', handleSuspended);
+    const unsubActivated = socketService.on('user_account_activated', handleActivated);
+    const unsubStatusChanged = socketService.on('user_account_status_changed', (data: any) => {
+      const isMatch =
+        (data?.userId && user?.id && String(data.userId) === String(user.id)) ||
+        (data?.telegramId && user?.telegramId && String(data.telegramId) === String(user.telegramId)) ||
+        (data?.phone && user?.phone && String(data.phone) === String(user.phone));
+      if (isMatch) {
+        if (data.status === 'suspended') {
+          handleSuspended(data);
+        } else if (data.status === 'active' || data.status === 'under_review') {
+          handleActivated();
+        }
+      }
+    });
+
+    const unsubDirect = user?.id
+      ? socketService.on(`user_${user.id}_suspended`, (data: any) => {
+          if (data?.suspended === false) handleActivated();
+          else handleSuspended(data);
+        })
+      : null;
+
+    const unsubDirectTg = user?.telegramId
+      ? socketService.on(`user_${user.telegramId}_suspended`, (data: any) => {
+          if (data?.suspended === false) handleActivated();
+          else handleSuspended(data);
+        })
+      : null;
+
+    const unsubDirectPhone = user?.phone
+      ? socketService.on(`user_${user.phone}_suspended`, (data: any) => {
+          if (data?.suspended === false) handleActivated();
+          else handleSuspended(data);
+        })
+      : null;
+
+    return () => {
+      unsubGeneric();
+      unsubActivated();
+      unsubStatusChanged();
+      if (unsubDirect) unsubDirect();
+      if (unsubDirectTg) unsubDirectTg();
+      if (unsubDirectPhone) unsubDirectPhone();
+    };
+  }, [user?.id, user?.telegramId, user?.phone, user?.fullName]);
 
   const reclaimSessionOnThisDevice = async () => {
     setConcurrentSessionNotice(null);
@@ -234,6 +419,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 carrier: isRealServerPhone ? (apiResult.user.carrier || 'ethiotelecom') : undefined,
                 isPhoneVerified: !!isRealServerPhone,
                 role: apiResult.user.role || 'player',
+                status: (apiResult.user.status as any) || 'active',
+                suspendReason: apiResult.user.suspendReason || undefined,
                 referralCode: apiResult.user.referralCode,
                 attachedAccounts: apiResult.user.attachedAccounts || [],
                 pin: '1234',
@@ -241,6 +428,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 lastLogin: new Date().toISOString()
               };
 
+              if (apiResult.user.status === 'suspended') {
+                setSuspensionNotice({ reason: apiResult.user.suspendReason || 'Account suspended by compliance.' });
+              } else {
+                setSuspensionNotice(null);
+              }
               setUser(mappedUser);
               setToken(apiResult.token);
               setIsFirstTimeTelegramUser(!!apiResult.isNewUser);
@@ -298,12 +490,19 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 carrier: isRealWebPhone ? (u.carrier || 'ethiotelecom') : undefined,
                 isPhoneVerified: !!isRealWebPhone,
                 role: u.role || 'player',
+                status: (u.status as any) || 'active',
+                suspendReason: u.suspendReason || undefined,
                 referralCode: u.referralCode,
                 attachedAccounts: u.attachedAccounts || [],
                 pin: '1234',
                 createdAt: u.createdAt || new Date().toISOString(),
                 lastLogin: new Date().toISOString()
               };
+              if (u.status === 'suspended') {
+                setSuspensionNotice({ reason: u.suspendReason || 'Account suspended by compliance.' });
+              } else {
+                setSuspensionNotice(null);
+              }
               setUser(mappedUser);
               setToken(storedToken);
               if (meRes.wallet) {
@@ -402,10 +601,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         carrier: 'ethiotelecom',
         isPhoneVerified: true,
         role: u.role || 'player',
+        status: (u.status as any) || 'active',
+        suspendReason: u.suspendReason || undefined,
         pin: payload.pin,
         createdAt: new Date().toISOString(),
         lastLogin: new Date().toISOString()
       };
+      if (u.status === 'suspended') {
+        setSuspensionNotice({ reason: u.suspendReason || 'Account suspended by compliance.' });
+      } else {
+        setSuspensionNotice(null);
+      }
       setUser(mappedUser);
       setToken(apiResult.token);
       localStorage.setItem('lomi_user', JSON.stringify(mappedUser));
@@ -458,6 +664,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         carrier: finalPhone ? (apiResult.user.carrier || 'ethiotelecom') : undefined,
         isPhoneVerified: !!finalPhone,
         role: apiResult.user.role || 'player',
+        status: (apiResult.user.status as any) || 'active',
+        suspendReason: apiResult.user.suspendReason || undefined,
         referralCode: apiResult.user.referralCode,
         attachedAccounts: apiResult.user.attachedAccounts || [],
         pin: '1234',
@@ -465,6 +673,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         lastLogin: new Date().toISOString()
       };
 
+      if (apiResult.user.status === 'suspended') {
+        setSuspensionNotice({ reason: apiResult.user.suspendReason || 'Account suspended by compliance.' });
+      } else {
+        setSuspensionNotice(null);
+      }
       setUser(mappedUser);
       setToken(apiResult.token);
       localStorage.setItem('lomi_user', JSON.stringify(mappedUser));
@@ -508,6 +721,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       localStorage.setItem(`lomi_explicit_logout_${telegramUser.id}`, 'true');
     }
     localStorage.setItem('lomi_explicit_logout', 'true');
+    setSuspensionNotice(null);
     setUser(null);
     setToken(null);
   };
@@ -584,6 +798,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         concurrentSessionNotice,
         dismissConcurrentSessionNotice,
         reclaimSessionOnThisDevice,
+        suspensionNotice,
+        dismissSuspensionNotice,
+        checkSuspensionStatus,
         sendOtp,
         verifyOtp,
         register,

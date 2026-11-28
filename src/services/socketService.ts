@@ -104,6 +104,20 @@ class SocketService {
     };
   }
 
+  public setAuthenticatedUser(userId: string, fullName?: string) {
+    if (!userId) return;
+    this.currentUserId = userId;
+    if (fullName) this.currentUserName = fullName;
+    if (this.socket && this.socket.connected) {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('lomi_auth_token') : null;
+      this.socket.emit('identify_user', { userId, token });
+    }
+  }
+
+  public on(event: string, callback: Function): () => void {
+    return this.subscribeEvent(event, callback);
+  }
+
   /**
    * Internal subscription manager ensuring listeners survive socket recreation
    */
@@ -186,6 +200,11 @@ class SocketService {
       this.lastMessageTime = Date.now();
       this.updateStatus('connected');
       this.measurePing();
+
+      if (this.currentUserId) {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('lomi_auth_token') : null;
+        this.socket?.emit('identify_user', { userId: this.currentUserId, token });
+      }
 
       if (this.currentRoomId) {
         this.socket?.emit('join_room', {

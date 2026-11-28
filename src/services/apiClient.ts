@@ -25,6 +25,17 @@ async function handleResponse<T>(res: Response): Promise<T> {
     throw new Error('Connecting to server. Please retry in a moment.');
   }
   const data = await res.json();
+  if (
+    res.status === 403 &&
+    data?.error === 'ACCOUNT_SUSPENDED' &&
+    typeof window !== 'undefined'
+  ) {
+    window.dispatchEvent(
+      new CustomEvent('lomi_account_suspended', {
+        detail: { reason: data.reason || 'Account suspended by compliance.' }
+      })
+    );
+  }
   if (!res.ok || data.success === false) {
     throw new Error(data.error || `HTTP ${res.status}: Request failed`);
   }
@@ -64,7 +75,7 @@ export async function getAdminAuthHeader(): Promise<Record<string, string>> {
         token = data.token;
         localStorage.setItem('lomi_admin_token', data.token);
       }
-    } catch {}
+    } catch { }
   }
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
@@ -185,6 +196,20 @@ export const apiClient = {
         success: boolean;
         user: any;
         wallet: { balance: number; bonus: number; lockedBalance: number };
+      }>(res);
+    },
+
+    async checkStatus(userId?: string) {
+      const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+      const res = await fetch(`${API_BASE}/auth/status${qs}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        userId: string;
+        status: string;
+        isSuspended: boolean;
+        suspendReason: string | null;
       }>(res);
     },
 
