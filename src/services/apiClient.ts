@@ -560,6 +560,117 @@ export const apiClient = {
         body: JSON.stringify(cfg)
       });
       return handleResponse<{ success: boolean; botConfig: any; telemetry: any }>(res);
+    },
+
+    async getKenoOverview(period: string = 'today') {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/keno/overview?period=${encodeURIComponent(period)}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; snapshot: any; kpis: any; recentRounds: any[]; featureFlag?: any }>(res);
+    },
+
+    async getKenoRounds(params: { page?: number; limit?: number; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/keno/rounds?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; rounds: any[]; totalCount: number; page: number; totalPages: number }>(res);
+    },
+
+    async getKenoTickets(params: { page?: number; limit?: number; status?: string; funding?: string; search?: string }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      if (params.status) qs.set('status', params.status);
+      if (params.funding) qs.set('funding', params.funding);
+      if (params.search) qs.set('search', params.search);
+      const res = await fetch(`${API_BASE}/admin/keno/tickets?${qs.toString()}`, {
+        headers: { ...adminHeaders }
+      });
+      return handleResponse<{ success: boolean; tickets: any[]; totalCount: number; page: number; totalPages: number }>(res);
+    },
+
+    async toggleKenoPause(paused?: boolean) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/keno/toggle-pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify({ paused })
+      });
+      return handleResponse<{ success: boolean; snapshot: any }>(res);
+    },
+
+    async updateKenoFeatureFlag(payload: {
+      status: 'disabled' | 'canary' | 'enabled' | 'maintenance';
+      rolloutPercent: number;
+      allowedUserIds: string[];
+      minBet?: number;
+      maxBet?: number;
+      maxPayoutPerTicket?: number;
+    }) {
+      const adminHeaders = await getAdminAuthHeader();
+      const res = await fetch(`${API_BASE}/admin/keno/feature-flag`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders },
+        body: JSON.stringify(payload)
+      });
+      return handleResponse<{ success: boolean; featureFlag: any; snapshot: any }>(res);
+    }
+  },
+
+  keno: {
+    async getFeatureFlag() {
+      const res = await fetch(`${API_BASE}/keno/feature-flag`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{
+        success: boolean;
+        visible: boolean;
+        playable: boolean;
+        status: string;
+        minBet?: number;
+        maxBet?: number;
+        maxPayoutPerTicket?: number;
+      }>(res);
+    },
+
+    async getHistory(userId: string) {
+      const res = await fetch(`${API_BASE}/keno/history?userId=${encodeURIComponent(userId)}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<{ success: boolean; history: any[] }>(res);
+    },
+
+    async getResults() {
+      const res = await fetch(`${API_BASE}/keno/results`);
+      return handleResponse<{ success: boolean; results: any[] }>(res);
+    },
+
+    async getLeaderboard() {
+      const res = await fetch(`${API_BASE}/keno/leaderboard`);
+      return handleResponse<{ success: boolean; leaders: any[] }>(res);
+    },
+
+    async getStats() {
+      const res = await fetch(`${API_BASE}/keno/stats`);
+      return handleResponse<{ success: boolean; stats: any }>(res);
+    },
+
+    async getState(userId?: string, active?: boolean) {
+      const qs = new URLSearchParams();
+      if (userId) qs.set('userId', userId);
+      if (active) qs.set('active', '1');
+      const queryStr = qs.toString();
+      const res = await fetch(`${API_BASE}/keno/state${queryStr ? `?${queryStr}` : ''}`, {
+        headers: { ...getAuthHeader() }
+      });
+      return handleResponse<any>(res);
     }
   }
 };

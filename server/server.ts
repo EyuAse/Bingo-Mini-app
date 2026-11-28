@@ -15,8 +15,11 @@ import authRouter from './routes/auth.ts';
 import walletRouter from './routes/wallet.ts';
 import adminRouter from './routes/admin.ts';
 import telegramBotRouter from './routes/telegramBot.ts';
+import kenoRouter from './routes/keno.ts';
 import { setupGameSockets } from './sockets/gameSocket.ts';
+import { setupKenoSockets } from './sockets/kenoSocket.ts';
 import { gameEngine } from './game/BingoGameEngine.ts';
+import { kenoEngine } from './game/KenoGameEngine.ts';
 import { telegramBotService } from './services/telegramBotService.ts';
 
 import rateLimit from 'express-rate-limit';
@@ -43,6 +46,7 @@ initSocketIO(server, CORS_ORIGIN);
 
 // Setup Multiplayer Game Socket Handlers
 setupGameSockets(io);
+setupKenoSockets(io, kenoEngine);
 
 // Security & Body Parsers
 app.use(helmet({
@@ -310,6 +314,7 @@ app.use('/api/wallet', walletLimiter, walletRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/admin/telegram', telegramBotRouter);
 app.use('/api/telegram', telegramBotRouter);
+app.use('/api/keno', kenoRouter);
 
 // Public Inbound Telegram Webhook aliases (accepts /api/telegram-webhook, /api/telegram/webhook, /telegram-webhook)
 app.post(['/api/telegram-webhook', '/api/telegram/webhook', '/telegram-webhook'], async (req, res) => {
@@ -387,6 +392,9 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`🚀 [Lomi Bingo Server] Running on http://localhost:${PORT}`);
     console.log(`📊 [Neon PostgreSQL] Connection Pool Active`);
     console.log(`🎮 [Bingo Engine] 4 Game Rooms Initialized`);
+    kenoEngine.initializeFromDatabase().catch((err: any) => {
+      console.error('❌ [Keno Engine Init Error]:', err?.message || err);
+    });
     telegramBotService.healBroadcastSequence().catch(err => {
       console.warn('⚠️ [TelegramBotService] Sequence auto-sync deferred:', err.message || err);
     });

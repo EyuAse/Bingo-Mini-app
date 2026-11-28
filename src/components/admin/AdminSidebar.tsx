@@ -9,6 +9,8 @@ export type AdminTab =
   | 'users'
   | 'bots'
   | 'bot-engine'
+  | 'keno-dashboard'
+  | 'keno-ledger'
   | 'cartelas'
   | 'telegram-bot';
 
@@ -200,6 +202,37 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <span className="light-nav-badge green-badge">Room 10</span>
               </>
             )}
+          </button>
+
+          {/* 5c. Fast Keno Control & Rollout */}
+          <button
+            type="button"
+            className={`light-nav-item ${activeTab === 'keno-dashboard' ? 'active' : ''}`}
+            onClick={() => handleSelectTab('keno-dashboard')}
+            title="Keno Control"
+          >
+            <div className="light-nav-icon">
+              <i className="fa-solid fa-circle-dot" style={{ color: '#059669' }}></i>
+            </div>
+            {!isSidebarCollapsed && (
+              <>
+                <span className="light-nav-text">Keno Dashboard</span>
+                <span className="light-nav-badge green-badge">80-Ball</span>
+              </>
+            )}
+          </button>
+
+          {/* 5d. Fast Keno Ledger & Tickets */}
+          <button
+            type="button"
+            className={`light-nav-item ${activeTab === 'keno-ledger' ? 'active' : ''}`}
+            onClick={() => handleSelectTab('keno-ledger')}
+            title="Keno Ledger"
+          >
+            <div className="light-nav-icon">
+              <i className="fa-solid fa-ticket" style={{ color: '#059669' }}></i>
+            </div>
+            {!isSidebarCollapsed && <span className="light-nav-text">Keno Ledger</span>}
           </button>
 
           {/* 6. 400 Cartelas */}

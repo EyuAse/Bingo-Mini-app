@@ -22,6 +22,8 @@ import { HistoryPage } from './pages/HistoryPage.tsx';
 import { ProfilePage } from './pages/ProfilePage.tsx';
 import { BingoPage } from './pages/BingoPage.tsx';
 import { AffiliatePage } from './pages/AffiliatePage.tsx';
+
+const KenoPage = React.lazy(() => import('./pages/KenoPage.tsx'));
 import { telegramService } from './services/telegramService.ts';
 import { AccountInfoPage } from './pages/AccountInfoPage.tsx';
 import { HelpCenterPage } from './pages/HelpCenterPage.tsx';
@@ -46,7 +48,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (concurrentSessionNotice && currentPage !== 'landing' && currentPage !== 'login') {
       switchPage('landing');
-    } else if (!isAuthenticated && (currentPage === 'bingo' || currentPage === 'wallet' || currentPage === 'deposit' || currentPage === 'withdraw')) {
+    } else if (!isAuthenticated && (currentPage === 'bingo' || currentPage === 'keno' || currentPage === 'wallet' || currentPage === 'deposit' || currentPage === 'withdraw')) {
       switchPage('landing');
     }
   }, [concurrentSessionNotice, isAuthenticated, currentPage, switchPage]);
@@ -92,11 +94,11 @@ export const App: React.FC = () => {
     currentPage === 'help' ||
     currentPage === 'about';
 
-  const isDedicatedGamePage = currentPage === 'bingo';
+  const isDedicatedGamePage = currentPage === 'bingo' || currentPage === 'keno';
   const isDesktop = telegramService.isDesktopPlatform();
 
   return (
-    <div className={`app-container${isDedicatedGamePage ? ' dedicated-game-view' : ''}${isDesktop ? ' is-desktop-platform' : ''}`}>
+    <div className={`app-container${isDedicatedGamePage ? ' dedicated-game-view' : ''}${currentPage === 'keno' ? ' is-keno-view' : ''}${isDesktop ? ' is-desktop-platform' : ''}`}>
       {/* Top Header for all main game & user views */}
       {!isStandalonePage && !isSubpage && !isDedicatedGamePage && <TopHeader />}
 
@@ -114,6 +116,11 @@ export const App: React.FC = () => {
       {currentPage === 'history' && <HistoryPage />}
       {currentPage === 'profile' && <ProfilePage />}
       {currentPage === 'bingo' && <BingoPage />}
+      {currentPage === 'keno' && (
+        <React.Suspense fallback={null}>
+          <KenoPage onBackToLobby={() => switchPage('games')} />
+        </React.Suspense>
+      )}
       {currentPage === 'affiliate' && <AffiliatePage />}
       {currentPage === 'account-info' && <AccountInfoPage />}
       {currentPage === 'help' && <HelpCenterPage />}

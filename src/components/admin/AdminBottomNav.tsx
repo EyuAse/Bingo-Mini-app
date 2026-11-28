@@ -64,6 +64,18 @@ export const AdminBottomNav: React.FC<AdminBottomNavProps> = ({
       iconClass: 'fa-solid fa-sliders'
     },
     {
+      id: 'keno-dashboard',
+      label: 'Keno Dash',
+      amharicLabel: 'ኬኖ ዳሽቦርድ',
+      iconClass: 'fa-solid fa-circle-dot'
+    },
+    {
+      id: 'keno-ledger',
+      label: 'Keno Ledger',
+      amharicLabel: 'ኬኖ መዝገብ',
+      iconClass: 'fa-solid fa-ticket'
+    },
+    {
       id: 'cartelas',
       label: '400 Cards',
       amharicLabel: 'ካርቴላዎች',
