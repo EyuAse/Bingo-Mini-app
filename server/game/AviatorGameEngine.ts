@@ -1,6 +1,6 @@
 /**
  * server/game/AviatorGameEngine.ts
- * Server-authoritative real-time Aviator Crash Engine.
+ * Server-authoritative real-time Aviator Crash Engine (100% Real Data Only).
  *
  * Isolation & Safety Guarantees:
  * - Zero edits to BingoGameEngine, KenoGameEngine, or PostgresWalletAdapter.
@@ -43,16 +43,6 @@ export interface AviatorRealBet {
   createdAt: number;
 }
 
-export interface AviatorStandbyBet {
-  id: string;
-  av: [string, string];
-  nm: string;
-  bet: number;
-  cashAt: number;
-  x: number;
-  win: number;
-}
-
 export interface AviatorFeedRow {
   id: string;
   av: [string, string];
@@ -60,7 +50,6 @@ export interface AviatorFeedRow {
   bet: number;
   x: number;
   win: number;
-  isMine?: boolean;
   slotIndex?: number;
 }
 
@@ -74,22 +63,6 @@ export interface AviatorRoundHistoryItem {
 const WAIT_DURATION_MS = 6000;
 const CRASH_DISPLAY_MS = 2800;
 const TICK_INTERVAL_MS = 80;
-
-const STANDBY_AVATARS: [string, string][] = [
-  ['🐶', '#3b3b3b'],
-  ['🍕', '#555'],
-  ['🪙', '#d99a1b'],
-  ['🥇', '#c9a227'],
-  ['👟', '#e9e9e9'],
-  ['🐧', '#7a8a94'],
-  ['🍺', '#444'],
-  ['🦊', '#e8782a']
-];
-
-const DEFAULT_HISTORY: number[] = [
-  1.89, 4.31, 1.62, 3.47, 1.70, 1.07, 1.02, 2.72, 1.00, 1.19,
-  1.01, 17.82, 3.18, 5.67, 1.92, 1.07, 2.08, 1.71, 2.32, 2.03
-];
 
 export class AviatorGameEngine extends EventEmitter {
   private phase: AviatorPhase = 'waiting';
@@ -108,23 +81,23 @@ export class AviatorGameEngine extends EventEmitter {
 
   private realBets: Map<string, AviatorRealBet> = new Map(); // key: `${userId}:${slotIndex}`
   private settlingKeys: Set<string> = new Set();
-  private standbyBots: AviatorStandbyBet[] = [];
   private prevFeedSnapshot: AviatorFeedRow[] = [];
-  private prevTotalBetsCount: number = 1755;
-  private currentTotalBetsCount: number = 1755;
-  private onlinePlayersDisplay: number = 584;
+  private prevTotalBetsCount: number = 0;
+  private onlinePlayersCount: number = 0;
 
-  private recentHistory: AviatorRoundHistoryItem[] = DEFAULT_HISTORY.map((m, idx) => ({
-    roundNumber: 1000 - idx,
-    crashPoint: m,
-    serverSeedHash: '',
-    crashedAt: new Date(Date.now() - idx * 20000).toISOString()
-  }));
+  private recentHistory: AviatorRoundHistoryItem[] = [];
 
   private loopTimer: NodeJS.Timeout | null = null;
   private phaseTimeout: NodeJS.Timeout | null = null;
-  private lastStandbyBroadcastAt: number = 0;
   private initialized: boolean = false;
+
+  public setOnlineCount(count: number): void {
+    const safeCount = Math.max(0, count);
+    if (safeCount !== this.onlinePlayersCount) {
+      this.onlinePlayersCount = safeCount;
+      this.emit('bets_update', this.getBetsBroadcastPayload());
+    }
+  }
 
   public async initializeFromDatabase(): Promise<void> {
     if (this.initialized) return;
@@ -162,7 +135,7 @@ export class AviatorGameEngine extends EventEmitter {
         }
       }
 
-      // 2. Load latest round number & recent crash history
+      // 2. Load latest round number & real recent crash history from Neon
       const maxRes = await query<{ max_num: string | null }>(`SELECT MAX(round_number) AS max_num FROM aviator_rounds`);
       const maxNum = parseInt(maxRes.rows[0]?.max_num || '0', 10) || 0;
       this.roundNumber = maxNum + 1;
@@ -175,42 +148,18 @@ export class AviatorGameEngine extends EventEmitter {
          LIMIT 40`
       );
       if (histRes.rows.length > 0) {
-        const dbItems: AviatorRoundHistoryItem[] = histRes.rows.map((r: any) => ({
+        this.recentHistory = histRes.rows.map((r: any) => ({
           roundNumber: Number(r.round_number),
           crashPoint: parseFloat(r.crash_point),
           serverSeedHash: r.server_seed_hash || '',
           crashedAt: r.crashed_at ? new Date(r.crashed_at).toISOString() : new Date().toISOString()
         }));
-        // Pad with defaults if fewer than 20 rounds in fresh DB
-        this.recentHistory = dbItems.length >= 20
-          ? dbItems
-          : [...dbItems, ...this.recentHistory.slice(dbItems.length)];
       }
     } catch (err: any) {
       console.warn('⚠️ [AviatorEngine] DB init fallback (continuing safely):', err?.message || err);
     }
 
     this.startWaitingPhase();
-  }
-
-  private generateStandbyBots(): AviatorStandbyBet[] {
-    const list: AviatorStandbyBet[] = [];
-    for (let i = 0; i < 38; i++) {
-      const av = STANDBY_AVATARS[Math.floor(Math.random() * STANDBY_AVATARS.length)];
-      const nm = `${1 + Math.floor(Math.random() * 9)}***${Math.floor(Math.random() * 10)}`;
-      const bet = i === 0 ? 4000 : Math.max(10, Number((4000 * Math.pow(Math.random(), 2.2)).toFixed(2)));
-      const cashAt = Math.random() < 0.72 ? Number((1.05 + Math.pow(Math.random(), 2.5) * 8).toFixed(2)) : 0;
-      list.push({
-        id: `sb_${i}`,
-        av,
-        nm,
-        bet,
-        cashAt,
-        x: 0,
-        win: 0
-      });
-    }
-    return list.sort((a, b) => b.bet - a.bet);
   }
 
   private startWaitingPhase(): void {
@@ -228,10 +177,8 @@ export class AviatorGameEngine extends EventEmitter {
     this.currentMultiplier = 1.0;
     this.waitStartedAt = Date.now();
     this.waitEndsAt = this.waitStartedAt + WAIT_DURATION_MS;
-    this.standbyBots = this.generateStandbyBots();
-    this.currentTotalBetsCount = 1700 + Math.floor(Math.random() * 120);
-    this.onlinePlayersDisplay = 510 + Math.floor(Math.random() * 180);
 
+    // Global room state omits myBets so client slots aren't overwritten
     this.emit('state', this.getPublicState());
     this.emit('bets_update', this.getBetsBroadcastPayload());
 
@@ -250,9 +197,9 @@ export class AviatorGameEngine extends EventEmitter {
       query(`UPDATE aviator_rounds SET status = 'flying' WHERE id = $1`, [this.roundId]).catch(() => {});
     }
 
+    // Global room state omits myBets so active placed bets stay intact in UI
     this.emit('state', this.getPublicState());
 
-    // Handle instant 1.00x crash cleanly
     if (this.crashPoint <= 1.0) {
       await this.handleCrash();
       return;
@@ -271,40 +218,20 @@ export class AviatorGameEngine extends EventEmitter {
     const elapsedMs = Date.now() - this.flyStartedAt;
     const nextMult = multiplierAtElapsedMs(elapsedMs);
 
-    // 1. Check crash boundary
     if (nextMult >= this.crashPoint) {
-      // Settle any auto-cashouts strictly <= crashPoint before crashing (when crashPoint > 1.00)
       await this.processAutoCashouts(this.crashPoint);
       await this.handleCrash();
       return;
     }
 
     this.currentMultiplier = nextMult;
-
-    // 2. Process real-player auto-cashouts at currentMultiplier
     await this.processAutoCashouts(this.currentMultiplier);
-
-    // 3. Update in-memory standby feed
-    let standbyDirty = false;
-    for (const b of this.standbyBots) {
-      if (b.x === 0 && b.cashAt > 0 && b.cashAt <= this.currentMultiplier) {
-        b.x = b.cashAt;
-        b.win = Number((b.bet * b.cashAt).toFixed(2));
-        standbyDirty = true;
-      }
-    }
 
     this.emit('tick', {
       roundNumber: this.roundNumber,
       multiplier: this.currentMultiplier,
       elapsedMs
     });
-
-    const now = Date.now();
-    if (standbyDirty && now - this.lastStandbyBroadcastAt >= 320) {
-      this.lastStandbyBroadcastAt = now;
-      this.emit('bets_update', this.getBetsBroadcastPayload());
-    }
   }
 
   private async processAutoCashouts(upToMultiplier: number): Promise<void> {
@@ -332,7 +259,6 @@ export class AviatorGameEngine extends EventEmitter {
     this.phase = 'crashed';
     this.currentMultiplier = this.crashPoint;
 
-    // Mark remaining active real bets as lost
     let totalWagered = 0;
     let totalPayout = 0;
     let realBetsCount = 0;
@@ -380,8 +306,8 @@ export class AviatorGameEngine extends EventEmitter {
       this.recentHistory.length = 40;
     }
 
-    this.prevFeedSnapshot = this.buildCombinedFeed();
-    this.prevTotalBetsCount = this.currentTotalBetsCount + realBetsCount;
+    this.prevFeedSnapshot = this.buildRealFeed();
+    this.prevTotalBetsCount = realBetsCount;
 
     this.emit('crash', {
       roundNumber: this.roundNumber,
@@ -640,41 +566,33 @@ export class AviatorGameEngine extends EventEmitter {
     return `${clean[0]}***${clean[clean.length - 1]}`;
   }
 
-  private buildCombinedFeed(): AviatorFeedRow[] {
-    const realRows: AviatorFeedRow[] = Array.from(this.realBets.values()).map((b) => ({
-      id: b.id,
-      av: ['🙂', '#6d3ad0'],
-      nm: this.maskName(b.displayName),
-      bet: b.betAmount,
-      x: b.cashoutMultiplier || 0,
-      win: b.payoutAmount || 0,
-      slotIndex: b.slotIndex
-    }));
-
-    const botRows: AviatorFeedRow[] = this.standbyBots.map((b) => ({
-      id: b.id,
-      av: b.av,
-      nm: b.nm,
-      bet: b.bet,
-      x: b.x,
-      win: b.win
-    }));
-
-    return [...realRows, ...botRows].slice(0, 40);
+  private buildRealFeed(): AviatorFeedRow[] {
+    return Array.from(this.realBets.values())
+      .filter((b) => b.status !== 'cancelled' && b.status !== 'refunded')
+      .sort((a, b) => b.betAmount - a.betAmount)
+      .map((b) => ({
+        id: b.id,
+        av: ['🙂', '#6d3ad0'],
+        nm: this.maskName(b.displayName),
+        bet: b.betAmount,
+        x: b.cashoutMultiplier || 0,
+        win: b.payoutAmount || 0,
+        slotIndex: b.slotIndex
+      }));
   }
 
   public getBetsBroadcastPayload() {
-    const allBets = this.buildCombinedFeed();
+    const allBets = this.buildRealFeed();
     const totalWin = allBets.reduce((sum, b) => sum + (b.win || 0), 0);
     const prevTotalWin = this.prevFeedSnapshot.reduce((sum, b) => sum + (b.win || 0), 0);
     return {
       allBets,
-      totalBetsCount: this.currentTotalBetsCount + this.realBets.size,
+      totalBetsCount: allBets.length,
       totalWin: Number(totalWin.toFixed(2)),
       prevBets: this.prevFeedSnapshot,
       prevTotalBetsCount: this.prevTotalBetsCount,
       prevTotalWin: Number(prevTotalWin.toFixed(2)),
-      onlineCount: this.onlinePlayersDisplay
+      onlineCount: this.onlinePlayersCount
     };
   }
 
@@ -693,19 +611,25 @@ export class AviatorGameEngine extends EventEmitter {
 
   public getPublicState(userId?: string) {
     const now = Date.now();
-    return {
+    const base: any = {
       phase: this.phase,
       roundNumber: this.roundNumber,
       serverSeedHash: this.serverSeedHash,
+      clientSeed: this.clientSeed,
       multiplier: this.currentMultiplier,
       crashPoint: this.phase === 'crashed' ? this.crashPoint : null,
       waitRemainingMs: this.phase === 'waiting' ? Math.max(0, this.waitEndsAt - now) : 0,
       waitDurationMs: WAIT_DURATION_MS,
       elapsedMs: this.phase === 'flying' ? Math.max(0, now - this.flyStartedAt) : 0,
       history: this.recentHistory.slice(0, 40),
-      myBets: this.getUserActiveBets(userId),
       ...this.getBetsBroadcastPayload()
     };
+
+    // Only include myBets when explicitly requested for a specific user (never on global broadcasts)
+    if (userId) {
+      base.myBets = this.getUserActiveBets(userId);
+    }
+    return base;
   }
 
   private clearTimers(): void {

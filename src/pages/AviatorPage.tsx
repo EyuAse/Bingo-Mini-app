@@ -13,6 +13,12 @@ import {
   AVIATOR_SND_BG_B64,
   AVIATOR_SND_CR_B64
 } from '../assets/aviatorAssets.ts';
+import {
+  AviatorMenuDrawer,
+  AviatorModalRouter,
+  AVATAR_OPTIONS,
+  type AviatorModalType
+} from '../components/aviator/AviatorModals.tsx';
 import '../styles/aviator.css';
 
 interface AviatorPageProps {
@@ -80,14 +86,19 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   const [mult, setMult] = useState<number>(1.0);
   const [crashPoint, setCrashPoint] = useState<number>(1.0);
   const [waitPct, setWaitPct] = useState<number>(100);
-  const [history, setHistory] = useState<number[]>([1.89, 4.31, 1.62, 3.47, 1.70, 1.07, 1.02]);
+  const [history, setHistory] = useState<number[]>([]);
   const [showHistModal, setShowHistModal] = useState<boolean>(false);
+  const [panel2Collapsed, setPanel2Collapsed] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
+  const [chatNoticeOpen, setChatNoticeOpen] = useState<boolean>(false);
+  const [serverSeedHash, setServerSeedHash] = useState<string>('');
+  const [clientSeed, setClientSeed] = useState<string>('lomi-aviator-public');
 
-  const [onlineCount, setOnlineCount] = useState<number>(584);
+  const [onlineCount, setOnlineCount] = useState<number>(0);
   const [allBets, setAllBets] = useState<FeedRow[]>([]);
   const [prevBets, setPrevBets] = useState<FeedRow[]>([]);
-  const [totalBetsCount, setTotalBetsCount] = useState<number>(1755);
-  const [prevTotalBetsCount, setPrevTotalBetsCount] = useState<number>(1755);
+  const [totalBetsCount, setTotalBetsCount] = useState<number>(0);
+  const [prevTotalBetsCount, setPrevTotalBetsCount] = useState<number>(0);
   const [totalWin, setTotalWin] = useState<number>(0);
   const [prevTotalWin, setPrevTotalWin] = useState<number>(0);
 
@@ -102,8 +113,25 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
   const [toastMsg, setToastMsg] = useState<string>('');
   const [muted, setMuted] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
+  const [animEnabled, setAnimEnabled] = useState<boolean>(true);
+  const [activeModal, setActiveModal] = useState<AviatorModalType>(null);
+  const [userAvatar, setUserAvatar] = useState<[string, string]>(() => {
+    try {
+      const saved = localStorage.getItem('aviator_user_avatar');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return AVATAR_OPTIONS[9];
+  });
   const mutedRef = useRef<boolean>(false);
   mutedRef.current = muted;
+  const soundEnabledRef = useRef<boolean>(true);
+  soundEnabledRef.current = soundEnabled;
+  const musicEnabledRef = useRef<boolean>(true);
+  musicEnabledRef.current = musicEnabled;
+  const animEnabledRef = useRef<boolean>(true);
+  animEnabledRef.current = animEnabled;
 
   const phaseRef = useRef<Phase>('waiting');
   phaseRef.current = phase;
@@ -180,7 +208,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
     if (!ac || !buf || bgSrcRef.current) return;
     try {
       const gain = ac.createGain();
-      gain.gain.value = mutedRef.current ? 0 : 0.55;
+      gain.gain.value = mutedRef.current || !musicEnabledRef.current ? 0 : 0.55;
       const src = ac.createBufferSource();
       src.buffer = buf;
       src.loop = true;
@@ -204,7 +232,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   }, []);
 
   const playSeg = useCallback((idx: 0 | 2) => {
-    if (mutedRef.current) return;
+    if (mutedRef.current || !soundEnabledRef.current) return;
     const ac = acRef.current;
     const buf = crBufRef.current;
     const SEG: Record<number, [number, number]> = { 0: [2.02, 2.63], 2: [9.0, 1.75] };
@@ -302,6 +330,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       setPhase(p);
       setMult(Number(state.multiplier || 1));
       if (state.crashPoint) setCrashPoint(Number(state.crashPoint));
+      if (state.serverSeedHash) setServerSeedHash(String(state.serverSeedHash));
+      if (state.clientSeed) setClientSeed(String(state.clientSeed));
       if (Array.isArray(state.history)) {
         setHistory(state.history.map((h: any) => Number(h.crashPoint ?? h)));
       }
@@ -317,6 +347,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       if (typeof state.prevTotalWin === 'number') setPrevTotalWin(state.prevTotalWin);
       if (typeof state.onlineCount === 'number') setOnlineCount(state.onlineCount);
 
+      // Only sync active bets when server explicitly sends personal myBets (e.g., on join)
       if (Array.isArray(state.myBets)) {
         setSlots((prev) => {
           const next: [SlotState, SlotState] = [{ ...prev[0] }, { ...prev[1] }];
@@ -463,8 +494,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       if (curPhase === 'waiting') {
         const left = Math.max(0, waitEndsAtRef.current - now);
         setWaitPct(Math.max(0, (left / waitDurationRef.current) * 100));
-        drawPlane(104, h - 34, -0.1, 104);
-      } else if (curPhase === 'flying') {
+        if (animEnabledRef.current) drawPlane(104, h - 34, -0.1, 104);
+      } else if (curPhase === 'flying' && animEnabledRef.current) {
         const p = Math.min(1, (curMult - 1) / 2.5);
         const px = Math.min(100 + p * (w - 200) * Math.min(1, (curMult - 1) / 1.2 + 0.15), w - 30);
         const py = h - 26 - Math.pow(Math.min(1, (curMult - 1) / 2), 0.8) * (h - 110);
@@ -565,9 +596,32 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
     const nextMuted = !muted;
     setMuted(nextMuted);
     if (bgGainRef.current) {
-      bgGainRef.current.gain.value = nextMuted ? 0 : 0.55;
+      bgGainRef.current.gain.value = nextMuted || !musicEnabled ? 0 : 0.55;
     }
   };
+
+  const handleToggleSfx = () => {
+    initAudio();
+    setSoundEnabled((v) => !v);
+  };
+
+  const handleToggleMusic = () => {
+    initAudio();
+    const next = !musicEnabled;
+    setMusicEnabled(next);
+    if (bgGainRef.current) {
+      bgGainRef.current.gain.value = muted || !next ? 0 : 0.55;
+    }
+  };
+
+  const handleSelectAvatar = (av: [string, string]) => {
+    setUserAvatar(av);
+    try {
+      localStorage.setItem('aviator_user_avatar', JSON.stringify(av));
+    } catch {}
+  };
+
+  const displayName = user?.telegramUsername || user?.fullName || 'Player';
 
   const activeFeed = tab === 'prev' ? prevBets : allBets;
   const activeCount = tab === 'prev' ? prevTotalBetsCount : totalBetsCount;
@@ -578,24 +632,59 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
       <div className="av-app">
         {toastMsg && <div className="av-toast">{toastMsg}</div>}
 
-        {/* Exact Header + Back to Lobby */}
+        {/* Exact Header matching Aviator UI Clone.html */}
         <header className="av-header">
-          <button
-            type="button"
-            className="av-back-btn"
-            onClick={onBackToLobby}
-            aria-label="Back to Games Lobby"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          </button>
           <img className="logo-anim" alt="" src={AVIATOR_LOGO_ANIM} />
           <img className="word-img" alt="Aviator" src={AVIATOR_WORD_IMG} />
           <div className="bal">
             <span>{fmt(totalBalance)}</span> <small>ETB</small>
           </div>
+          <button
+            type="button"
+            className="av-ico-btn"
+            onClick={() => {
+              setChatNoticeOpen((v) => !v);
+              setMenuOpen(false);
+            }}
+            aria-label="Live Round Info"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="#aaa">
+              <path d="M4 4h16a2 2 0 012 2v9a2 2 0 01-2 2H9l-5 4v-4a2 2 0 01-2-2V6a2 2 0 012-2z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="av-ico-btn"
+            style={{ marginLeft: 14 }}
+            onClick={() => {
+              setMenuOpen((v) => !v);
+              setChatNoticeOpen(false);
+            }}
+            aria-label="Game Menu"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="#aaa">
+              <rect x="3" y="5" width="18" height="2.4" rx="1" />
+              <rect x="3" y="11" width="18" height="2.4" rx="1" />
+              <rect x="3" y="17" width="18" height="2.4" rx="1" />
+            </svg>
+          </button>
         </header>
+
+        {chatNoticeOpen && (
+          <div className="ov" style={{ top: 56 }}>
+            <div className="oh">
+              <span>Provably Fair · Live Round</span>
+              <button type="button" className="cl" onClick={() => setChatNoticeOpen(false)}>
+                &#10005;
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: '#bbb', lineHeight: 1.5, wordBreak: 'break-all' }}>
+              <div><strong>Online Players:</strong> {onlineCount}</div>
+              <div><strong>Client Seed:</strong> {clientSeed}</div>
+              <div><strong>Server Seed SHA256:</strong> {serverSeedHash || 'Pending next round...'}</div>
+            </div>
+          </div>
+        )}
 
         {/* Recent Multipliers Strip */}
         <div className="hist">
@@ -635,7 +724,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
         {/* Flight Canvas Stage */}
         <div className="stage">
-          <div className="rays" />
+          {animEnabled && <div className="rays" />}
           <canvas ref={canvasRef} />
 
           {phase === 'waiting' && (
@@ -664,8 +753,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
             >
               {phase === 'crashed' ? (
                 <>
-                  <div className="fa">FLEW AWAY!</div>
-                  <div className="fx">{crashPoint.toFixed(2)}x</div>
+                  <div className="av-fa">FLEW AWAY!</div>
+                  <div className="av-fx">{crashPoint.toFixed(2)}x</div>
                 </>
               ) : (
                 `${mult.toFixed(2)}x`
@@ -704,10 +793,33 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
 
         {/* Dual Bet Panels (Slot 0 & Slot 1) */}
         {([0, 1] as const).map((idx) => {
+          if (idx === 1 && panel2Collapsed) return null;
           const s = slots[idx];
           const locked = s.st !== 'idle';
           return (
             <div className="panel" key={idx}>
+              {idx === 0 && panel2Collapsed && (
+                <button
+                  type="button"
+                  className="min"
+                  onClick={() => setPanel2Collapsed(false)}
+                  aria-label="Show second bet panel"
+                  title="Add second bet panel"
+                >
+                  +
+                </button>
+              )}
+              {idx === 1 && (
+                <button
+                  type="button"
+                  className="min"
+                  onClick={() => setPanel2Collapsed(true)}
+                  aria-label="Hide second bet panel"
+                  title="Hide second bet panel"
+                >
+                  <i />
+                </button>
+              )}
               <div className="tabs">
                 <button
                   type="button"
@@ -1019,6 +1131,33 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
           )}
         </div>
       </div>
+
+      <AviatorMenuDrawer
+        open={menuOpen}
+        displayName={displayName}
+        avatar={userAvatar}
+        soundEnabled={soundEnabled}
+        musicEnabled={musicEnabled}
+        animEnabled={animEnabled}
+        onToggleSound={handleToggleSfx}
+        onToggleMusic={handleToggleMusic}
+        onToggleAnim={() => setAnimEnabled((v) => !v)}
+        onOpenModal={(m) => setActiveModal(m)}
+        onClose={() => setMenuOpen(false)}
+        onBackToLobby={onBackToLobby}
+      />
+
+      <AviatorModalRouter
+        modal={activeModal}
+        onClose={() => setActiveModal(null)}
+        onSwitchModal={(m) => setActiveModal(m)}
+        avatar={userAvatar}
+        onSelectAvatar={handleSelectAvatar}
+        bonusBalance={bonus || 0}
+        serverSeedHash={serverSeedHash}
+        clientSeed={clientSeed}
+        onShowToast={showToast}
+      />
     </div>
   );
 };

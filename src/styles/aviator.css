@@ -1,5 +1,9 @@
 /* Scoped 100% under .aviator-page to prevent any CSS leakage into Bingo, Keno, or Admin */
 
+.app-container.is-aviator-view {
+  background: #000000 !important;
+}
+
 .aviator-page {
   --av-bg: #0e0e0e;
   --av-panel: #1b1c1d;
@@ -12,7 +16,11 @@
   --av-mut: #7e7f80;
   color-scheme: dark;
   width: 100%;
-  min-height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto !important;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   background: #000000;
   color: var(--av-txt);
   display: flex;
@@ -25,13 +33,19 @@
   box-sizing: border-box;
 }
 
+.aviator-page button,
+.aviator-page input {
+  font-family: inherit;
+  margin: 0;
+}
+
 .aviator-page .av-app {
   width: 100%;
   max-width: 420px;
   background: var(--av-bg);
-  min-height: 100vh;
+  min-height: 100%;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   position: relative;
 }
 
@@ -42,21 +56,24 @@
   padding: 0 12px;
   background: #121212;
   border-bottom: 1px solid #000;
-  gap: 8px;
 }
 
-.aviator-page .av-back-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1px solid #2a2b2c;
-  background: #1c1d1e;
-  color: #ccc;
+.aviator-page .av-ico-btn {
+  width: 24px;
+  height: 24px;
+  margin-left: 14px;
+  opacity: 0.78;
+  background: none;
+  border: 0;
+  padding: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
-  padding: 0;
   flex: none;
+}
+
+.aviator-page .av-ico-btn:hover {
+  opacity: 1;
 }
 
 .aviator-page .logo-anim {
@@ -71,7 +88,7 @@
 .aviator-page .word-img {
   height: 22px;
   width: auto;
-  margin-left: 2px;
+  margin-left: 10px;
   display: block;
 }
 
@@ -231,21 +248,49 @@
   top: 40px;
 }
 
-.aviator-page .mult .fa {
+.aviator-page .mult .av-fa {
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 34px;
   font-weight: 400;
   color: #fff;
   line-height: 1.1;
   letter-spacing: 0;
+  white-space: nowrap;
 }
 
-.aviator-page .mult .fx {
+.aviator-page .mult .av-fx {
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 88px;
   font-weight: 700;
   color: #d0071e;
   line-height: 1.05;
   margin-top: 14px;
   letter-spacing: -1px;
+}
+
+.aviator-page .min {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid #3a3b3c;
+  background: #141414;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  color: #aaa;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.aviator-page .min i {
+  width: 10px;
+  height: 2px;
+  background: #aaa;
+  display: block;
 }
 
 .aviator-page .snd {
@@ -709,6 +754,555 @@
   padding: 8px 16px;
   border-radius: 18px;
   font-size: 13px;
-  z-index: 50;
+  z-index: 80;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+}
+
+/* Hamburger Menu Dropdown (Exact Spribe Clone) */
+.aviator-page .av-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  justify-content: center;
+}
+
+.aviator-page .av-menu-drop {
+  width: 100%;
+  max-width: 310px;
+  margin-left: auto;
+  margin-top: 52px;
+  margin-right: max(4px, calc((100vw - 420px) / 2));
+  height: fit-content;
+  background: #1f2022;
+  border: 1px solid #2e3033;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+}
+
+.aviator-page .av-menu-prof {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #2b2c2f;
+}
+
+.aviator-page .av-menu-av {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  border: 2px solid #eab308;
+  flex: none;
+}
+
+.aviator-page .av-menu-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aviator-page .av-menu-chg {
+  margin-left: auto;
+  border: 1px solid #45474b;
+  background: #232426;
+  color: #b5b7bc;
+  border-radius: 18px;
+  padding: 4px 10px;
+  font-size: 11px;
+  line-height: 1.15;
+  cursor: pointer;
+  flex: none;
+}
+
+.aviator-page .av-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  border-top: 1px solid #292a2d;
+  font-size: 14px;
+  color: #e5e5e5;
+  cursor: pointer;
+}
+
+.aviator-page .av-menu-sep {
+  height: 6px;
+  background: #141516;
+}
+
+.aviator-page .av-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  background: #1f2022;
+  border: 0;
+  border-top: 1px solid #292a2d;
+  color: #e5e5e5;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aviator-page .av-menu-item:hover {
+  background: #27282b;
+}
+
+.aviator-page .av-menu-home {
+  width: 100%;
+  padding: 12px 14px;
+  background: #2b2c2f;
+  border: 0;
+  border-top: 1px solid #35373b;
+  color: #b8bac0;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Modals */
+.aviator-page .av-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.aviator-page .av-modal {
+  width: 100%;
+  max-width: 400px;
+  max-height: 86dvh;
+  background: #1b1c1e;
+  border: 1px solid #323438;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: #e5e5e5;
+}
+
+.aviator-page .av-modal.av-modal-orange {
+  background: #f09d08;
+  border-color: #d68900;
+  color: #3d2400;
+}
+
+.aviator-page .av-modal-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  background: #26272a;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.aviator-page .av-modal-orange .av-modal-hd {
+  background: #e39100;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  color: #5c3a00;
+}
+
+.aviator-page .av-modal-x {
+  background: none;
+  border: 0;
+  color: #888;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.aviator-page .av-modal-orange .av-modal-x {
+  color: #5c3a00;
+}
+
+.aviator-page .av-modal-bd {
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.aviator-page .av-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.aviator-page .av-avatar-opt {
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  font-size: 26px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.aviator-page .av-avatar-opt.on {
+  border-color: #28a909;
+  box-shadow: 0 0 0 2px rgba(40, 169, 9, 0.4);
+}
+
+.aviator-page .av-fb-cash {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #28a909;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.aviator-page .av-radio-on {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #28a909;
+  background: radial-gradient(#28a909 45%, transparent 50%);
+  display: inline-block;
+  flex: none;
+}
+
+.aviator-page .av-radio-off {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #666;
+  display: inline-block;
+  flex: none;
+}
+
+.aviator-page .av-fb-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  font-size: 12px;
+  color: #ccc;
+}
+
+.aviator-page .av-fb-arch {
+  border: 1px solid #444;
+  background: #232426;
+  color: #bbb;
+  border-radius: 14px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.aviator-page .av-fb-empty {
+  text-align: center;
+  padding: 28px 10px;
+  color: #ddd;
+  font-size: 14px;
+}
+
+.aviator-page .av-mh-head,
+.aviator-page .av-mh-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 64px 1fr 28px;
+  align-items: center;
+  gap: 4px;
+}
+
+.aviator-page .av-mh-head {
+  font-size: 11px;
+  color: #888;
+  padding: 0 6px 6px;
+}
+
+.aviator-page .av-mh-row {
+  background: #141516;
+  border-radius: 8px;
+  padding: 7px 8px;
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.aviator-page .av-mh-row.wn {
+  background: #17310f;
+  border: 1px solid #2d6b1a;
+}
+
+.aviator-page .av-mh-dt {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  font-size: 11px;
+  color: #bbb;
+}
+
+.aviator-page .av-mh-num,
+.aviator-page .av-mh-win {
+  text-align: right;
+  font-weight: 600;
+}
+
+.aviator-page .av-mh-x {
+  text-align: center;
+}
+
+.aviator-page .av-mh-x em {
+  font-style: normal;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: #0008;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.aviator-page .av-mh-shield {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0;
+}
+
+.aviator-page .av-mh-fair {
+  background: #101112;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #9ca3af;
+  word-break: break-all;
+}
+
+.aviator-page .av-load-more {
+  border: 1px solid #3c3e42;
+  background: #252629;
+  color: #ccc;
+  border-radius: 16px;
+  padding: 6px 18px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.aviator-page .av-limits-box {
+  border: 1px solid #323438;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.aviator-page .av-limit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-top: 1px solid #2a2c30;
+  font-size: 13px;
+}
+
+.aviator-page .av-limit-row:first-child {
+  border-top: 0;
+}
+
+.aviator-page .av-limit-row em {
+  font-style: normal;
+  padding: 3px 10px;
+  border-radius: 14px;
+  border: 1px solid #28a909;
+  background: #14260e;
+  color: #fff;
+  font-weight: 600;
+}
+
+.aviator-page .av-htp-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.aviator-page .av-htp-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.aviator-page .av-htp-step b {
+  font-size: 20px;
+  font-weight: 800;
+  color: #5c3a00;
+}
+
+.aviator-page .av-htp-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #e50539;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  flex: none;
+}
+
+.aviator-page .av-htp-step p {
+  margin: 0;
+  color: #422800;
+}
+
+.aviator-page .av-htp-foot {
+  width: 100%;
+  padding: 12px;
+  background: #df9100;
+  border: 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
+  color: #5c3a00;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aviator-page .av-rules-body {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #ccc;
+}
+
+.aviator-page .av-rules-link {
+  background: none;
+  border: 0;
+  color: #e50539;
+  padding: 0;
+  margin-top: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.aviator-page .av-rules-h {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  color: #fff;
+  letter-spacing: 0.4px;
+}
+
+.aviator-page .av-rules-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.aviator-page .av-rc {
+  background: #141516;
+  border: 1px solid #2b2d30;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 11px;
+}
+
+.aviator-page .av-rc span {
+  display: block;
+  font-weight: 800;
+  color: #e50539;
+  margin-bottom: 4px;
+}
+
+.aviator-page .av-rules-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.aviator-page .av-pf-desc {
+  font-size: 12px;
+  color: #aaa;
+  margin: 0 0 12px;
+}
+
+.aviator-page .av-pf-sec {
+  margin-top: 12px;
+}
+
+.aviator-page .av-pf-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.aviator-page .av-pf-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: #232427;
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.aviator-page .av-pf-pill {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #111213;
+  border-radius: 16px;
+  padding: 6px 10px;
+  gap: 6px;
+}
+
+.aviator-page .av-pf-pill input {
+  background: none;
+  border: 0;
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+  flex: 1;
+}
+
+.aviator-page .av-pf-pill button {
+  background: none;
+  border: 0;
+  color: #aaa;
+  cursor: pointer;
+}
+
+.aviator-page .av-pf-chg {
+  border: 1px solid #28a909 !important;
+  color: #28a909 !important;
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.aviator-page .av-pf-hash {
+  background: #111213;
+  border-radius: 16px;
+  padding: 9px 12px;
+  font-size: 11.5px;
+  word-break: break-all;
+  color: #ddd;
+}
+
+.aviator-page .av-pf-foot {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #888;
 }

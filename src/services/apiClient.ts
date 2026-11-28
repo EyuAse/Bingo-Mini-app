@@ -1205,11 +1205,11 @@ export const apiClient = {
       return handleResponse<{ success: boolean; history: any[] }>(res);
     },
 
-    async getMyBets() {
-      const res = await fetch(`${API_BASE}/aviator/my-bets`, {
+    async getMyBets(limit: number = 10, offset: number = 0) {
+      const res = await fetch(`${API_BASE}/aviator/my-bets?limit=${limit}&offset=${offset}`, {
         headers: { ...getAuthHeader() }
       });
-      return handleResponse<{ success: boolean; bets: any[] }>(res);
+      return handleResponse<{ success: boolean; bets: any[]; hasMore?: boolean }>(res);
     },
 
     async getTopBets(metric: 'x' | 'win' | 'rounds' = 'x', period: 'day' | 'month' | 'year' = 'day') {

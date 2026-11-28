@@ -1,0 +1,41 @@
+================================================================================
+AVIATOR EXACT CLONE & BUG-FIX PLAN — AUDITED · ZERO-TOUCH · 4 PHASES
+================================================================================
+
+1. STRICT FILE-BY-FILE ISOLATION AUDIT (0 EDITS TO PROTECTED SYSTEMS)
+   - Bingo (BingoGameEngine.ts, ethiopianBotRoster.ts, cartelaGenerator.ts,
+     BingoPage.tsx, bingo.css): 0 EDITS
+   - Keno (KenoGameEngine.ts, keno.ts, kenoSocket.ts, admin_keno.ts,
+     KenoPage.tsx, keno.css): 0 EDITS
+   - Wallets/Cashier (PostgresWalletAdapter.ts, WalletContext.tsx, wallet.ts,
+     auth.ts, WalletPage.tsx): 0 EDITS
+   - Admin (admin.ts, admin_cashflow.ts, admin_rewards.ts, AdminDashboard.tsx,
+     AdminPage.tsx): 0 EDITS
+   - Global CSS (index.css): 0 EDITS
+
+2. 4 MANAGEABLE PHASES
+   - PHASE 1 (Backend Real-Only Engine & myBets Fix):
+     * Files: AviatorGameEngine.ts, aviatorSocket.ts, aviator.ts
+     * Remove mock standbyBots, DEFAULT_HISTORY, 1755, 584.
+     * Real 'aviator:room' onlineCount, omit myBets from global room state,
+       add limit/offset + server_seed_hash to /api/aviator/my-bets.
+     * Verify: tsc --noEmit + test_aviator_guards.ts.
+
+   - PHASE 2 (Scroll Fix, Exact Main UI, .av-fa Fix & Panel 2 [-]):
+     * Files: App.tsx (is-aviator-view class only), aviator.css, AviatorPage.tsx
+     * Fix scroll lock, rename .fa -> .av-fa, fix applyState bet wipe bug,
+       restore exact header (Chat + Hamburger) and Panel 2 [-] minimize.
+     * Verify: tsc --noEmit + npm.cmd run build.
+
+   - PHASE 3 (Hamburger Menu & All 7 Real-Data Modals):
+     * Files: apiClient.ts (aviator.getMyBets), AviatorModals.tsx,
+       aviator.css, AviatorPage.tsx
+     * Clone Hamburger Menu + Avatar Picker + Sound/Music/Animation toggles +
+       Free Bets + My Bet History + Game Limits + How To Play + Game Rules +
+       Provably Fair Settings + Home button.
+     * Verify: tsc --noEmit + npm.cmd run build.
+
+   - PHASE 4 (Regression Audit, Staging Push & Live Verification):
+     * Verify git diff touches 0 Bingo/Keno/Wallet/Admin files.
+     * Run all Aviator + Keno + Bingo test suites, push to staging, verify live.
+================================================================================

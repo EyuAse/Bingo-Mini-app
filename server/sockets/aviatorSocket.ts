@@ -25,6 +25,11 @@ function verifyJwtToken(token?: string | null): AuthUser | null {
 }
 
 export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngine): void {
+  const syncRoomOnlineCount = () => {
+    const roomSize = io.sockets.adapter.rooms.get(AVIATOR_ROOM)?.size || 0;
+    engine.setOnlineCount(roomSize);
+  };
+
   const emitUserBalance = async (userId: string) => {
     try {
       const wallet = await aviatorWalletAdapter.getBalance(userId);
@@ -94,6 +99,7 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
     socket.on('aviator:join', async (data?: { token?: string; userId?: string }, callback?: Function) => {
       bindUser(data?.token, data?.userId);
       socket.join(AVIATOR_ROOM);
+      syncRoomOnlineCount();
 
       const uid = verifiedUser?.id || currentUserId;
       let resolvedId: string | undefined;
@@ -107,6 +113,11 @@ export function setupAviatorSockets(io: SocketIOServer, engine: AviatorGameEngin
 
     socket.on('aviator:leave', () => {
       socket.leave(AVIATOR_ROOM);
+      syncRoomOnlineCount();
+    });
+
+    socket.on('disconnect', () => {
+      setTimeout(syncRoomOnlineCount, 50);
     });
 
     socket.on(

@@ -64,19 +64,26 @@ router.get('/my-bets', async (req, res) => {
   try {
     const authUser = getOptionalAuthUser(req.headers.authorization);
     if (!authUser?.id) {
-      return res.json({ success: true, bets: [] });
+      return res.json({ success: true, bets: [], hasMore: false });
     }
+    const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || '10'), 10) || 10));
+    const offset = Math.max(0, parseInt(String(req.query.offset || '0'), 10) || 0);
     const resolvedId = await aviatorWalletAdapter.resolveUserId(authUser.id);
     const dbRes = await query<any>(
-      `SELECT id, round_number, slot_index, bet_amount, auto_cashout, cashout_multiplier,
-              payout_amount, status, created_at, cashed_out_at
-       FROM aviator_bets
-       WHERE user_id = $1
-       ORDER BY created_at DESC
-       LIMIT 30`,
-      [resolvedId]
+      `SELECT b.id, b.round_number, b.slot_index, b.bet_amount, b.auto_cashout, b.cashout_multiplier,
+              b.payout_amount, b.status, b.created_at, b.cashed_out_at,
+              r.crash_point, r.server_seed_hash, r.client_seed, r.nonce,
+              CASE WHEN r.status = 'crashed' THEN r.server_seed ELSE NULL END AS server_seed
+       FROM aviator_bets b
+       LEFT JOIN aviator_rounds r ON r.id = b.round_id
+       WHERE b.user_id = $1
+       ORDER BY b.created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [resolvedId, limit + 1, offset]
     );
-    return res.json({ success: true, bets: dbRes.rows });
+    const hasMore = dbRes.rows.length > limit;
+    const bets = hasMore ? dbRes.rows.slice(0, limit) : dbRes.rows;
+    return res.json({ success: true, bets, hasMore });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Failed to load Aviator bets' });
   }
