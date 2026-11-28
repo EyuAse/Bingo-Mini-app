@@ -52,9 +52,9 @@ function runTests() {
   }
 
   // 4. Max payout cap guard
-  assert.strictEqual(computeCappedPayout(100, 2.5, 100000), 250);
-  assert.strictEqual(computeCappedPayout(10000, 50, 100000), 100000);
-  assert.strictEqual(computeCappedPayout(0, 5, 100000), 0);
+  assert.strictEqual(computeCappedPayout(100, 2.5, 20000), 250);
+  assert.strictEqual(computeCappedPayout(500, 50, 20000), 20000);
+  assert.strictEqual(computeCappedPayout(0, 5, 20000), 0);
 
   console.log('✅ All Aviator Math & Guard Tests PASSED!');
 }

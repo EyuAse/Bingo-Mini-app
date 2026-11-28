@@ -50,8 +50,8 @@ export const AviatorAdminDesk: React.FC<AviatorAdminDeskProps> = ({ view, onNavi
   const [rolloutPercent, setRolloutPercent] = useState<number>(100);
   const [allowedIdsInput, setAllowedIdsInput] = useState<string>('');
   const [minBet, setMinBet] = useState<number>(1);
-  const [maxBet, setMaxBet] = useState<number>(10000);
-  const [maxPayoutCap, setMaxPayoutCap] = useState<number>(100000);
+  const [maxBet, setMaxBet] = useState<number>(500);
+  const [maxPayoutCap, setMaxPayoutCap] = useState<number>(20000);
 
   // Ledger State
   const [ledgerTab, setLedgerTab] = useState<'bets' | 'rounds'>('bets');

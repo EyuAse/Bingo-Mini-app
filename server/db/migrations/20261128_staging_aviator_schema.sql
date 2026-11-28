@@ -52,5 +52,5 @@ CREATE INDEX IF NOT EXISTS idx_aviator_bets_payout ON aviator_bets(payout_amount
 
 -- 3. Seed Aviator Feature Flag in existing game_feature_flags table (Enabled on Staging)
 INSERT INTO game_feature_flags (game_key, status, rollout_percent, allowed_user_ids, min_bet, max_bet, max_payout_per_ticket)
-VALUES ('aviator', 'enabled', 100, '[]'::jsonb, 1.00, 10000.00, 100000.00)
+VALUES ('aviator', 'enabled', 100, '[]'::jsonb, 1.00, 500.00, 20000.00)
 ON CONFLICT (game_key) DO NOTHING;

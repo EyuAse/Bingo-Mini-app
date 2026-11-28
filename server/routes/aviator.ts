@@ -45,8 +45,8 @@ router.get('/feature-flag', async (req, res) => {
       playable: false,
       status: 'disabled',
       minBet: 1,
-      maxBet: 10000,
-      maxPayoutPerTicket: 100000
+      maxBet: 500,
+      maxPayoutPerTicket: 20000
     });
   }
 });

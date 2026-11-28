@@ -25,8 +25,8 @@ import { useApp } from './AppContext.tsx';
 export type KenoPhase = 'betting' | 'drawing' | 'settling' | 'settlement';
 
 export const KENO_MIN_BET = 2;
-export const KENO_MAX_TICKET_BET = 500;
-export const KENO_MAX_ROUND_BET = 1000;
+export const KENO_MAX_TICKET_BET = 300;
+export const KENO_MAX_ROUND_BET = 600;
 
 export interface KenoTicket {
   ticketDbId?: string;

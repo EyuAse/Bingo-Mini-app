@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS game_feature_flags (
     rollout_percent INT NOT NULL DEFAULT 0 CHECK (rollout_percent BETWEEN 0 AND 100),
     allowed_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     min_bet NUMERIC(10, 2) NOT NULL DEFAULT 2.00,
-    max_bet NUMERIC(10, 2) NOT NULL DEFAULT 500.00,
+    max_bet NUMERIC(10, 2) NOT NULL DEFAULT 300.00,
     max_payout_per_ticket NUMERIC(12, 2) NOT NULL DEFAULT 50000.00,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

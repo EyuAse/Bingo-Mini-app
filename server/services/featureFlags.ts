@@ -35,7 +35,7 @@ const DEFAULT_FLAG: GameFeatureFlag = {
   rolloutPercent: 0,
   allowedUserIds: [],
   minBet: 2.0,
-  maxBet: 500.0,
+  maxBet: 300.0,
   maxPayoutPerTicket: 50000.0
 };
 
@@ -85,7 +85,7 @@ export async function getFeatureFlag(gameKey: string = 'fast-keno'): Promise<Gam
       rolloutPercent: Math.max(0, Math.min(100, parseInt(String(row.rollout_percent ?? 0), 10) || 0)),
       allowedUserIds: allowedRaw.map((v: any) => String(v).trim()).filter(Boolean),
       minBet: parseFloat(row.min_bet || '2.00'),
-      maxBet: parseFloat(row.max_bet || '500.00'),
+      maxBet: parseFloat(row.max_bet || '300.00'),
       maxPayoutPerTicket: parseFloat(row.max_payout_per_ticket || '50000.00'),
       updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined
     };

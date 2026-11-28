@@ -126,6 +126,10 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [animEnabled, setAnimEnabled] = useState<boolean>(true);
   const [activeModal, setActiveModal] = useState<AviatorModalType>(null);
+  const [aviatorLimits, setAviatorLimits] = useState<{ minBet: number; maxBet: number }>({
+    minBet: 1,
+    maxBet: 500
+  });
   const [userAvatar, setUserAvatar] = useState<[string, string]>(() => {
     try {
       const saved = localStorage.getItem('aviator_user_avatar');
@@ -454,6 +458,17 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
         if (res?.success && res.state) applyState(res.state);
       })
       .catch(() => {});
+    apiClient.aviator
+      .getFeatureFlag()
+      .then((res) => {
+        if (res?.success) {
+          setAviatorLimits({
+            minBet: Number(res.minBet ?? 1),
+            maxBet: Number(res.maxBet ?? 500)
+          });
+        }
+      })
+      .catch(() => {});
     const connectFallbackTimer = setTimeout(() => setIsConnecting(false), 3500);
 
     socket.on('aviator:state', applyState);
@@ -707,6 +722,10 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
     }
 
     // Idle -> Place or Queue
+    if (s.amt < aviatorLimits.minBet || s.amt > aviatorLimits.maxBet) {
+      showToast(`Bet must be between ${aviatorLimits.minBet} and ${aviatorLimits.maxBet} ETB`);
+      return;
+    }
     if (s.amt > totalBalance) {
       showToast('Insufficient balance');
       return;
@@ -723,7 +742,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({ onBackToLobby }) => {
   };
 
   const updateSlotAmt = (idx: 0 | 1, newAmt: number) => {
-    const clamped = Math.min(10000, Math.max(1, Number(newAmt.toFixed(2))));
+    const clamped = Math.min(aviatorLimits.maxBet, Math.max(aviatorLimits.minBet, Number(newAmt.toFixed(2))));
     setSlots((prev) => {
       const next: [SlotState, SlotState] = [{ ...prev[0] }, { ...prev[1] }];
       next[idx] = { ...next[idx], amt: clamped, amtInput: fmt(clamped) };
