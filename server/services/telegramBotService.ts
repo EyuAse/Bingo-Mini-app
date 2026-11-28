@@ -307,6 +307,17 @@ export class TelegramBotService {
   }
 
   /**
+   * Get current Bot Short Description from Telegram
+   */
+  public async getMyShortDescription(): Promise<{ ok: boolean; shortDescription?: string; error?: string }> {
+    const res = await this.callApi('getMyShortDescription', {});
+    if (res.ok) {
+      return { ok: true, shortDescription: res.result?.short_description || '' };
+    }
+    return { ok: false, error: res.description };
+  }
+
+  /**
    * Register Webhook with Telegram API
    */
   public async setWebhook(customWebhookUrl?: string): Promise<{ success: boolean; message: string }> {
