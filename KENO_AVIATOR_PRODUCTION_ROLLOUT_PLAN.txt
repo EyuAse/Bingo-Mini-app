@@ -1,0 +1,165 @@
+================================================================================
+IMPLEMENTATION PLAN: ADDING KENO & AVIATOR TO LOMI BINGO (LIVE PRODUCTION)
+================================================================================
+
+GOAL
+Add Keno and Aviator to Lomi Bingo safely while 8,000+ real players are
+actively playing Bingo -- with zero downtime, zero wallet bugs, and zero
+impact on existing Bingo rooms.
+
+
+--------------------------------------------------------------------------------
+1. THE GOLDEN RULES (HOW BIG COMPANIES DO THIS)
+--------------------------------------------------------------------------------
+
+1. Never touch working Bingo code
+   BingoGameEngine.ts and Rooms 10, 20, 50, and 100 stay completely separate.
+   Keno and Aviator get their own engines, WebSocket channels, and database
+   tables.
+
+2. Never test on live players
+   Use a Staging copy of your Neon database and a staging Render server to
+   test everything first.
+
+3. One safe wallet system for all games
+   Every bet and win uses database locking (SELECT ... FOR UPDATE) and a
+   unique request ID (idempotency_key) so a slow internet connection or
+   double-tap can never charge or pay a player twice.
+
+4. Ship hidden first (Feature Flags)
+   Deploy the finished code to production turned OFF for normal players.
+   Turn it ON only for your Admin/test accounts first, then 10% of players,
+   then 50%, then 100%.
+
+5. Instant Pause Button (Kill Switch)
+   If anything goes wrong, you can pause Keno or Aviator in 2 seconds from
+   the Admin Dashboard without restarting the server or stopping Bingo.
+
+
+--------------------------------------------------------------------------------
+2. EXACT FILES TO CREATE & UPDATE
+--------------------------------------------------------------------------------
+
+STEP 1: DATABASE & SAFETY FOUNDATION
+  [CREATE]  server/db/migrations/001_keno_aviator.sql
+            Creates the new tables: game_feature_flags, keno_rounds,
+            keno_bets, aviator_rounds, and aviator_bets.
+            Does NOT alter any existing Bingo tables.
+
+  [CREATE]  server/services/walletLedger.ts
+            Shared, safe money handler for Keno and Aviator (debitBet and
+            creditWin) using PostgreSQL row locks and duplicate-request
+            protection.
+
+  [CREATE]  server/services/featureFlags.ts
+            Checks if Keno or Aviator is disabled, canary (Admin/test IDs
+            only), enabled (with rollout %), or maintenance (paused).
+
+  [UPDATE]  server/routes/admin.ts
+            Adds Admin API endpoints to turn Keno/Aviator ON, OFF, Canary,
+            or Maintenance, and set min/max bet limits.
+
+
+STEP 2: KENO GAME (BACKEND + TESTS + FRONTEND)
+  [CREATE]  server/game/KenoGameEngine.ts
+            Runs Keno rounds (20s betting -> draw 20 random numbers from 1-80
+            -> pay winners). Writes nothing to the database if 0 real players
+            placed bets.
+
+  [CREATE]  server/sockets/kenoSocket.ts
+            Handles live player connections on the /keno Socket.IO channel
+            (place bet, get round state, see results).
+
+  [CREATE]  server/scripts/test_keno_100k_rtp.ts
+            Runs 100,000 simulated Keno rounds to prove the house edge and
+            payout math are 100% accurate.
+
+  [CREATE]  server/scripts/test_keno_concurrency.ts
+            Simulates 200 players betting at the exact same millisecond plus
+            double-tap retries to prove zero balance errors.
+
+  [CREATE]  src/pages/KenoPage.tsx
+            Keno game screen (1-80 number grid, Quick Pick, Clear, Stake
+            buttons, live ball draw animation, bet history).
+
+
+STEP 3: AVIATOR GAME (BACKEND + TESTS + FRONTEND)
+  [CREATE]  server/game/AviatorGameEngine.ts
+            Runs Aviator rounds (betting window -> plane takeoff -> provably
+            fair crash point -> server-side Auto-Cashout so weak 3G/4G
+            signals still cash out on time).
+
+  [CREATE]  server/sockets/aviatorSocket.ts
+            Handles live connections on the /aviator Socket.IO channel
+            (place bet, manual cashout, auto-cashout, live players list).
+
+  [UPDATE]  server/server.ts
+            Registers /keno and /aviator sockets, and adds a startup safety
+            check that auto-refunds any unfinished Aviator bets if Render
+            ever restarts mid-flight.
+
+  [CREATE]  server/scripts/test_aviator_100k_rtp.ts
+            Runs 100,000 simulated Aviator rounds to prove the crash math,
+            fairness hashes, and 96-97% RTP are accurate.
+
+  [CREATE]  server/scripts/test_aviator_race_conditions.ts
+            Simulates 500 players cashing out in the same 100ms plus server
+            restart refund recovery to prove zero lost money.
+
+  [CREATE]  src/pages/AviatorPage.tsx
+            Aviator game screen (smooth 60fps plane curve calculated locally
+            to save Render bandwidth, 2 bet panels, Auto-Cashout, live bets
+            feed).
+
+
+STEP 4: LOBBY, ADMIN CONTROLS & ROUTING
+  [UPDATE]  src/pages/GamesPage.tsx
+            Shows Keno and Aviator game cards only if the feature flag allows
+            the current user to see them.
+
+  [UPDATE]  src/App.tsx
+            Adds lazy-loaded routes for KenoPage and AviatorPage so
+            Bingo-only players do not download extra code.
+
+  [UPDATE]  src/pages/AdminPage.tsx
+            Adds simple switches to enable/pause Keno & Aviator, set rollout %,
+            and view Keno/Aviator profit & payout stats.
+
+
+--------------------------------------------------------------------------------
+3. STEP-BY-STEP LAUNCH CHECKLIST (FROM DEV TO 8,000+ PLAYERS)
+--------------------------------------------------------------------------------
+
+1. Build & Test on Staging First
+   - Create a Neon DB Branch (safe copy of your database) and a staging
+     Render/Cloudflare preview.
+   - Run all 4 automated test scripts:
+       * test_keno_100k_rtp.ts
+       * test_keno_concurrency.ts
+       * test_aviator_100k_rtp.ts
+       * test_aviator_race_conditions.ts
+   - Run "npx tsc --noEmit" and existing Bingo tests to confirm Bingo is
+     100% untouched.
+
+2. Dark Launch to Production (0% Visible)
+   - Run 001_keno_aviator.sql on production Neon DB.
+   - Deploy backend to Render and frontend to Cloudflare with both games set
+     to disabled.
+   - Confirm live Bingo players experience zero interruption.
+
+3. Canary Test (Only Your Own Accounts)
+   - Set Keno & Aviator to canary and add only your own Admin/QA Telegram IDs.
+   - Play 50+ real rounds on the live site, test deposits/withdrawals, and
+     run a ledger check to verify every Birr in users.balance matches
+     transactions.
+
+4. Gradual Public Rollout (10% -> 50% -> 100%)
+   - Open to 10% of players for 24-48 hours. Watch Render CPU/memory, Neon
+     bandwidth, and error logs.
+   - Increase to 50%, then 100% for all 8,000+ players.
+   - Announce the new games via your Telegram Bot broadcast.
+
+5. Emergency Rollback (If Needed)
+   - Click "Pause Keno / Aviator" in AdminPage.tsx (maintenance mode).
+   - New bets stop immediately, active rounds finish and pay winners, and
+     Bingo keeps running without any downtime.

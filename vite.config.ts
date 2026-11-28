@@ -15,6 +15,27 @@ export default defineConfig({
     open: false,
     cors: true,
     allowedHosts: true as any,
+    watch: {
+      ignored: ['**/clone-this repo/**', '**/backups/**']
+    },
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+        secure: false
+      },
+      '/socket.io': {
+        target: 'http://localhost:5000',
+        ws: true,
+        changeOrigin: true
+      }
+    }
+  },
+  preview: {
+    host: '0.0.0.0',
+    port: 3000,
+    cors: true,
+    allowedHosts: true as any,
     proxy: {
       '/api': {
         target: 'http://localhost:5000',

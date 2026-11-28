@@ -1,0 +1,198 @@
+================================================================================
+              LOMI BINGO - PRODUCTION IMPLEMENTATION PLAN
+  Telegram Staging Bot + 6 Safe Phases (8,000+ Live Users 100% Protected)
+================================================================================
+
+1. HOW WE TEST 100% INSIDE REAL TELEGRAM BEFORE DEPLOYING TO USERS
+--------------------------------------------------------------------------------
+Because Lomi Bingo is a Telegram Mini App (requires HTTPS + real Telegram
+initData on a phone), we NEVER test directly on @LomiBingobot or localhost-only.
+
+Instead, we build a 100% isolated "Mirror Staging Setup" (takes 5 minutes):
+
+  [LIVE PRODUCTION - UNTOUCHED]          [TEST STAGING - FOR YOU ONLY]
+  * Bot: @LomiBingobot                   * Bot: @LomiBingoTestBot (via BotFather)
+  * DB:  Live Neon DB (8,000+ users)     * DB:  Neon Staging Branch (safe copy)
+  * App: Live Cloudflare + Live Render   * App: Cloudflare Preview + Staging Render
+                                                (or cloudflared HTTPS tunnel)
+
+With this setup:
+  1. You open @LomiBingoTestBot on your REAL phone inside Telegram.
+  2. You test real Telegram login, Bingo, Keno, Wallet, Deposit, Withdraw,
+     and Admin on real mobile data -- BEFORE a single line is deployed to
+     your 8,000+ live players!
+  3. Live @LomiBingobot, live Render, and live Neon DB stay 100% untouched
+     until every phase passes on @LomiBingoTestBot.
+
+
+2. STRICT "DO NOT TOUCH" FIREWALL & SOURCE RULE
+--------------------------------------------------------------------------------
+  * Use ONLY the production Keno files in "clone-this repo/server/" and
+    "clone-this repo/src/". Do NOT use "clone-this repo/keno-game/" (old mock).
+  * NEVER alter BingoEngine, Rooms 10/20/50/100, Telebirr/CBE deposit &
+    withdrawal flows, existing Admin flows, or existing DB table schemas.
+  * Keno only reads/updates wallets via SELECT ... FOR UPDATE transactions
+    and logs 'bet', 'win', and 'refund' rows with unique KENO_* codes.
+
+
+================================================================================
+3. PHASE-BY-PHASE IMPLEMENTATION & REAL TELEGRAM TESTING GATES
+================================================================================
+
+--------------------------------------------------------------------------------
+PHASE 0: SET UP STAGING TELEGRAM BOT & NEON STAGING BRANCH (ONE-TIME)
+--------------------------------------------------------------------------------
+Goal: Create a private Telegram test environment identical to production.
+
+Setup Steps:
+  1. In Telegram @BotFather, create a private test bot (e.g. @LomiBingoTestBot).
+  2. In Neon Console, create a "staging" branch from your production DB.
+  3. Point a Staging Render service (or local server + cloudflared HTTPS
+     tunnel) to the Neon Staging Branch and @LomiBingoTestBot token.
+  4. Run "npm run db:backup" on production DB as a safety snapshot.
+
+How to Test Phase 0 (Zero Impact on Users):
+  * Open @LomiBingoTestBot on your phone and confirm current Bingo, Wallet,
+    and Login work inside Telegram against the Staging DB.
+  [PASS GATE]: Staging Telegram Mini App opens cleanly on your phone.
+
+
+--------------------------------------------------------------------------------
+PHASE 1: ADDITIVE KENO DATABASE MIGRATION ON STAGING DB
+--------------------------------------------------------------------------------
+Goal: Create Keno's tables on Staging DB without altering any existing table.
+
+Changes:
+  * Create server/db/migrations/20261125_production_keno_schema.sql
+    (ONLY CREATE TABLE IF NOT EXISTS for: keno_rounds, keno_tickets,
+    game_feature_flags. ZERO DROP or ALTER on existing tables.)
+  * Create server/scripts/run_keno_schema_migration.ts
+
+How to Test Phase 1 (Before Touching Production):
+  1. Run run_keno_schema_migration.ts against the Neon STAGING Branch only.
+  2. Verify keno_rounds, keno_tickets, and game_feature_flags exist.
+  3. Confirm users, wallets, wallet_transactions, deposit_requests,
+     withdrawal_requests, game_rooms, game_rounds, and game_tickets are
+     100% unchanged.
+  [PASS GATE]: Staging migration succeeds cleanly with zero schema errors.
+
+
+--------------------------------------------------------------------------------
+PHASE 2: ISOLATED KENO BACKEND ENGINE & COMPATIBILITY FIXES
+--------------------------------------------------------------------------------
+Goal: Port the Keno server engine, wallet adapter, and feature flags, fixing
+all 5 issues found in our scan (removing non-existent u.public_id, enforcing
+socket auth, stripping unrelated modules).
+
+Changes (New Files Only -- Zero Existing Production Files Touched):
+  * server/db/PostgresWalletAdapter.ts
+  * server/game/kenoMath.ts
+  * server/game/provablyFair.ts
+  * server/game/KenoGameEngine.ts
+  * server/services/featureFlags.ts
+  * server/sockets/kenoSocket.ts           (u.public_id fixed + auth check)
+  * server/routes/keno.ts                  (u.public_id fixed)
+  * server/routes/admin_keno.ts            (u.public_id fixed + pause toggle)
+  * server/scripts/test_keno_guards.ts
+  * server/scripts/test_keno_rtp_guard.ts
+  * server/scripts/test_keno_neon_staging.ts
+
+How to Test Phase 2 (Before Touching Production):
+  1. TypeScript check:          npx tsc --noEmit
+  2. Keno Guard tests:          npx tsx server/scripts/test_keno_guards.ts
+  3. Keno RTP & RNG tests:      npx tsx server/scripts/test_keno_rtp_guard.ts
+  4. Staging DB end-to-end:     npx tsx server/scripts/test_keno_neon_staging.ts
+     (Tests real bet deduction, duplicate-tap idempotency, win payout,
+      crash-recovery refund, and verifies Bingo/Deposit tables are intact.)
+  [PASS GATE]: All 4 automated checks pass 100% on Staging.
+
+
+--------------------------------------------------------------------------------
+PHASE 3: FRONTEND KENO UI, LAZY ROUTE & TELEGRAM STAGING TEST
+--------------------------------------------------------------------------------
+Goal: Port the lazy-loaded Keno UI & Admin Desk, wire small hooks, and test
+everything inside @LomiBingoTestBot on your real phone!
+
+Changes:
+  New Frontend Files:
+    * src/context/KenoContext.tsx (clean AuthContext user.id, no sonic_user_id)
+    * src/pages/KenoPage.tsx
+    * src/styles/keno.css
+    * src/components/keno/WebAudioEngine.ts
+    * src/components/games/FastKenoHeroCard.tsx
+    * src/components/games/GameModeSwitcher.tsx
+    * src/components/admin/KenoAdminDesk.tsx
+  Small Hookups in Existing Files:
+    * server/server.ts & server/routes/admin.ts
+    * src/services/apiClient.ts
+    * src/context/AppContext.tsx & src/App.tsx (lazy KenoPage)
+    * src/pages/GamesPage.tsx (gated by featureFlags)
+    * src/components/admin/AdminSidebar.tsx & src/pages/AdminPage.tsx
+    * vite.config.ts (ignore clone-this repo/ to prevent EBUSY)
+
+How to Test Phase 3 Inside Real Telegram (@LomiBingoTestBot) Before Production:
+  1. Build & Type Check:
+       npx tsc --noEmit && npm run build
+  2. Run ALL Existing Bingo Automated Tests:
+       npx tsx server/scripts/test_night_zero_bot_waiting.ts
+       npx tsx server/scripts/test_room10_hourly_schedule.ts
+       npx tsx server/scripts/test_phase3_dynamic_probability.ts
+  3. Deploy to Staging Render + Cloudflare Preview (or local + cloudflared
+     HTTPS tunnel) connected ONLY to @LomiBingoTestBot and Staging DB.
+  4. Open @LomiBingoTestBot on your REAL phone inside Telegram and test:
+       [ ] Bingo Rooms 10, 20, 50, 100 work 100% normally
+       [ ] Telebirr/CBE Deposit & Withdraw pages work 100% normally
+       [ ] Admin Cashier, Users, and Broadcast work 100% normally
+       [ ] With flag = 'disabled': Keno is completely hidden in lobby
+       [ ] With flag = 'canary': Keno opens smoothly inside Telegram WebView
+       [ ] Place 2 ETB cash bet, bonus bet, double-tap bet, win round,
+           leave mid-round (away toast), check live balance bar update
+       [ ] Open Admin -> Keno Dashboard -> check Profit/Loss & "Pause Keno"
+  [PASS GATE]: 100% working inside real Telegram on @LomiBingoTestBot.
+
+
+--------------------------------------------------------------------------------
+PHASE 4: DARK DEPLOY TO LIVE PRODUCTION (0% VISIBLE TO 8,000+ PLAYERS)
+--------------------------------------------------------------------------------
+Goal: Safely ship the Staging-verified code to live Render & Cloudflare with
+Keno turned OFF ('disabled') for all live users.
+
+Steps:
+  1. Run "npm run db:backup" on live production Neon DB.
+  2. Run "npx tsx server/scripts/run_keno_schema_migration.ts" on live DB.
+  3. Deploy to live Render + Cloudflare with fast-keno status = 'disabled'.
+
+How to Test Phase 4 Without Affecting Any Live User:
+  * Confirm Render logs show Keno in idle standby (0 DB writes).
+  * Confirm @LomiBingobot shows ONLY Bingo to all 8,000+ players and Bingo,
+    Wallet, and Deposits operate with zero errors for 1-2 hours.
+
+
+--------------------------------------------------------------------------------
+PHASE 5: LIVE PRODUCTION CANARY (ONLY YOUR OWN TELEGRAM ID)
+--------------------------------------------------------------------------------
+Goal: One final real-money sanity check on @LomiBingobot visible ONLY to you.
+
+Steps:
+  1. Set fast-keno feature flag to 'canary' with ONLY your Telegram ID.
+  2. Open @LomiBingobot on your phone, play 10-20 real rounds, check live
+     balance & Admin Keno Dashboard, and verify Neon ledger reconciliation
+     matches to 0.01 ETB.
+  [PASS GATE]: 100% clean ledger audit on live production.
+
+
+--------------------------------------------------------------------------------
+PHASE 6: GRADUAL PUBLIC ROLLOUT (10% -> 50% -> 100%) & INSTANT PAUSE
+--------------------------------------------------------------------------------
+Goal: Open Fast Keno to your 8,000+ players in safe waves.
+
+  * Wave 1: 10% of players for 24h -> monitor Render RAM, bandwidth & RTP
+  * Wave 2: 50% of players for 24h -> verify ledger & zero error logs
+  * Wave 3: 100% launch -> announce via Telegram Bot broadcast
+
+Instant 2-Second Rollback:
+  Click "Pause Keno" in Admin -> Keno Dashboard (or set flag to 'disabled').
+  Stops new Keno bets immediately with zero server restart and zero impact
+  on Bingo, Wallet, or Deposits.
+
+================================================================================
