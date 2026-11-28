@@ -452,33 +452,32 @@ export const CashierDesk: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. High-Density Master Cashier Table */}
-      <div className="card" style={{ padding: '0', overflow: 'hidden', marginBottom: '20px' }}>
-        <div className="wrap" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          <table className="enqu-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+      {/* 4. High-Density Master Cashier Table (Desktop) + Mobile Cards (< 768px) */}
+      <div className="card" style={{ padding: '0', overflow: 'hidden', marginBottom: '20px', maxWidth: '100%' }}>
+        <div className="wrap cashier-table-desktop" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
+          <table className="enqu-table cashier-compact-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                <th style={{ textAlign: 'left', padding: '12px 14px' }}>Date / Time</th>
-                <th style={{ textAlign: 'center', padding: '12px 14px' }}>Type</th>
-                <th style={{ textAlign: 'left', padding: '12px 14px' }}>Rail</th>
-                <th style={{ textAlign: 'left', padding: '12px 14px' }}>SMS / Order Ref</th>
-                <th style={{ textAlign: 'left', padding: '12px 14px' }}>Player Details</th>
-                <th style={{ textAlign: 'left', padding: '12px 14px' }}>Destination / Account</th>
-                <th style={{ textAlign: 'right', padding: '12px 14px' }}>Order Amount</th>
-                <th style={{ textAlign: 'center', padding: '12px 14px' }}>Status</th>
-                <th style={{ textAlign: 'center', padding: '12px 14px' }}>Actions</th>
+                <th style={{ textAlign: 'left' }}>Order / Time</th>
+                <th style={{ textAlign: 'left' }}>Rail</th>
+                <th style={{ textAlign: 'left' }}>SMS / Ref</th>
+                <th style={{ textAlign: 'left' }}>Player</th>
+                <th style={{ textAlign: 'left' }}>Account</th>
+                <th style={{ textAlign: 'right' }}>Amount</th>
+                <th style={{ textAlign: 'center' }}>Status</th>
+                <th style={{ textAlign: 'center' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: 'var(--mute)' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--mute)' }}>
                     🔄 Streaming live cashier queue from Neon PostgreSQL...
                   </td>
                 </tr>
               ) : transactions.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '42px', color: 'var(--mute)' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '42px', color: 'var(--mute)' }}>
                     ✅ No transactions match the selected filters.
                   </td>
                 </tr>
@@ -496,46 +495,59 @@ export const CashierDesk: React.FC = () => {
                       onClick={() => setInspectTx(tx)}
                       style={{ cursor: 'pointer', transition: 'background 0.12s' }}
                     >
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 700, color: 'var(--ink)', fontSize: '13px' }}>
-                          {dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                        </div>
-                        <div className="tr" style={{ fontSize: '11.5px', color: 'var(--mute)' }}>
-                          {dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div className="row" style={{ gap: '6px', flexWrap: 'nowrap', alignItems: 'center' }}>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              padding: '2px 6px',
+                              borderRadius: '6px',
+                              background: isDeposit ? '#ecfdf5' : '#eff6ff',
+                              color: isDeposit ? '#059669' : '#2563eb'
+                            }}
+                          >
+                            {isDeposit ? '↓ DEP' : '↑ WD'}
+                          </span>
+                          <div>
+                            <div style={{ fontWeight: 700, color: 'var(--ink)', fontSize: '12.5px' }}>
+                              {dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                            </div>
+                            <div className="tr" style={{ fontSize: '11px', color: 'var(--mute)' }}>
+                              {dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
-                      <td style={{ textAlign: 'center', padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 800,
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            background: isDeposit ? '#ecfdf5' : '#eff6ff',
-                            color: isDeposit ? '#059669' : '#2563eb'
-                          }}
-                        >
-                          {isDeposit ? '↓ DEPOSIT' : '↑ WITHDRAW'}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div className="row" style={{ gap: '6px', flexWrap: 'nowrap' }}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div className="row" style={{ gap: '5px', flexWrap: 'nowrap' }}>
                           {tx.paymentMethod === 'Telebirr' ? (
-                            <TelebirrLogo size={15} />
+                            <TelebirrLogo size={14} />
                           ) : tx.paymentMethod === 'M-Pesa' ? (
-                            <MpesaLogo size={15} />
+                            <MpesaLogo size={14} />
                           ) : (
-                            <CBELogo size={15} />
+                            <CBELogo size={14} />
                           )}
-                          <span style={{ fontWeight: 600, fontSize: '13px' }}>{tx.paymentMethod}</span>
+                          <span style={{ fontWeight: 600, fontSize: '12.5px' }}>{tx.paymentMethod}</span>
                         </div>
                       </td>
 
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div className="row" style={{ gap: '6px', flexWrap: 'nowrap' }}>
-                          <span style={{ fontWeight: 700, fontFamily: 'monospace', fontSize: '13px', color: 'var(--ink)' }}>
+                      <td style={{ whiteSpace: 'nowrap', maxWidth: '145px' }}>
+                        <div className="row" style={{ gap: '4px', flexWrap: 'nowrap' }}>
+                          <span
+                            title={tx.referenceNumber}
+                            style={{
+                              fontWeight: 700,
+                              fontFamily: 'monospace',
+                              fontSize: '12px',
+                              color: 'var(--ink)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              maxWidth: '110px',
+                              display: 'inline-block'
+                            }}
+                          >
                             {tx.referenceNumber}
                           </span>
                           <button
@@ -549,8 +561,9 @@ export const CashierDesk: React.FC = () => {
                               border: 'none',
                               color: 'var(--mute)',
                               cursor: 'pointer',
-                              padding: '2px 4px',
-                              fontSize: '11px'
+                              padding: '2px',
+                              fontSize: '11px',
+                              flexShrink: 0
                             }}
                             title="Copy Reference"
                           >
@@ -559,27 +572,48 @@ export const CashierDesk: React.FC = () => {
                         </div>
                       </td>
 
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div className="row" style={{ gap: '8px', flexWrap: 'nowrap' }}>
+                      <td style={{ whiteSpace: 'nowrap', maxWidth: '165px' }}>
+                        <div className="row" style={{ gap: '7px', flexWrap: 'nowrap' }}>
                           <div
                             style={{
-                              width: '28px',
-                              height: '28px',
+                              width: '26px',
+                              height: '26px',
                               borderRadius: '50%',
                               background: 'var(--panel)',
                               color: 'var(--ink)',
                               display: 'grid',
                               placeItems: 'center',
-                              fontSize: '11px',
+                              fontSize: '10.5px',
                               fontWeight: 800,
                               flexShrink: 0
                             }}
                           >
                             {ini(tx.userName)}
                           </div>
-                          <div>
-                            <div style={{ fontWeight: 700, color: 'var(--ink)', fontSize: '13px' }}>{tx.userName}</div>
-                            <div className="tr" style={{ fontSize: '11.5px', color: 'var(--mute)' }}>
+                          <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                            <div
+                              title={tx.userName}
+                              style={{
+                                fontWeight: 700,
+                                color: 'var(--ink)',
+                                fontSize: '12.5px',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                maxWidth: '125px'
+                              }}
+                            >
+                              {tx.userName}
+                            </div>
+                            <div
+                              className="tr"
+                              style={{
+                                fontSize: '11px',
+                                color: 'var(--mute)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                maxWidth: '125px'
+                              }}
+                            >
                               {tx.playerPhone || tx.userPhone}
                               {tx.telegramUsername ? ` · @${tx.telegramUsername}` : ''}
                             </div>
@@ -587,11 +621,22 @@ export const CashierDesk: React.FC = () => {
                         </div>
                       </td>
 
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 600, color: 'var(--ink)', fontSize: '12.5px', fontFamily: 'monospace' }}>
+                      <td style={{ whiteSpace: 'nowrap', maxWidth: '130px' }}>
+                        <div
+                          title={tx.targetAccountNumber || tx.accountNumber}
+                          style={{
+                            fontWeight: 600,
+                            color: 'var(--ink)',
+                            fontSize: '12px',
+                            fontFamily: 'monospace',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            maxWidth: '120px'
+                          }}
+                        >
                           {tx.targetAccountNumber || tx.accountNumber}
                         </div>
-                        <div className="tr" style={{ fontSize: '11px', color: 'var(--mute)' }}>
+                        <div className="tr" style={{ fontSize: '10.5px', color: 'var(--mute)' }}>
                           {isDeposit ? 'Official rail' : 'Payout account'}
                         </div>
                       </td>
@@ -599,35 +644,34 @@ export const CashierDesk: React.FC = () => {
                       <td
                         style={{
                           textAlign: 'right',
-                          padding: '12px 14px',
                           fontWeight: 800,
-                          fontSize: '14px',
+                          fontSize: '13px',
                           whiteSpace: 'nowrap',
                           color: isDeposit ? '#059669' : '#2563eb'
                         }}
                       >
                         {isDeposit ? `+${fmt(tx.amount)}` : `-${fmt(tx.amount)}`}{' '}
-                        <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--mute)' }}>ETB</span>
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--mute)' }}>ETB</span>
                       </td>
 
-                      <td style={{ textAlign: 'center', padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <span
                           style={{
-                            fontSize: '11px',
+                            fontSize: '10.5px',
                             fontWeight: 700,
-                            padding: '3px 9px',
+                            padding: '3px 8px',
                             borderRadius: '12px',
                             background: isApproved ? '#ecfdf5' : isPending ? '#fef3c7' : '#fee2e2',
                             color: isApproved ? '#065f46' : isPending ? '#b45309' : '#991b1b',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '5px'
+                            gap: '4px'
                           }}
                         >
                           <span
                             style={{
-                              width: '6px',
-                              height: '6px',
+                              width: '5px',
+                              height: '5px',
                               borderRadius: '50%',
                               background: isApproved ? '#10b981' : isPending ? '#f59e0b' : '#ef4444'
                             }}
@@ -636,8 +680,8 @@ export const CashierDesk: React.FC = () => {
                         </span>
                       </td>
 
-                      <td style={{ textAlign: 'center', padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div className="row" style={{ gap: '6px', justifyContent: 'center', flexWrap: 'nowrap' }}>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <div className="row" style={{ gap: '4px', justifyContent: 'center', flexWrap: 'nowrap' }}>
                           {isPending && (
                             <>
                               <button
@@ -650,10 +694,10 @@ export const CashierDesk: React.FC = () => {
                                 style={{
                                   background: '#10b981',
                                   color: '#ffffff',
-                                  padding: '4px 10px',
-                                  fontSize: '11.5px',
+                                  padding: '3px 8px',
+                                  fontSize: '11px',
                                   fontWeight: 700,
-                                  borderRadius: '8px',
+                                  borderRadius: '7px',
                                   opacity: isBusy ? 0.6 : 1
                                 }}
                               >
@@ -669,10 +713,10 @@ export const CashierDesk: React.FC = () => {
                                 style={{
                                   background: '#fee2e2',
                                   color: '#991b1b',
-                                  padding: '4px 10px',
-                                  fontSize: '11.5px',
+                                  padding: '3px 8px',
+                                  fontSize: '11px',
                                   fontWeight: 700,
-                                  borderRadius: '8px',
+                                  borderRadius: '7px',
                                   opacity: isBusy ? 0.6 : 1
                                 }}
                               >
@@ -687,7 +731,7 @@ export const CashierDesk: React.FC = () => {
                               e.stopPropagation();
                               setInspectTx(tx);
                             }}
-                            style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                            style={{ padding: '3px 8px', fontSize: '11px' }}
                           >
                             {tx.receiptImage ? 'Slip' : 'Audit'}
                           </button>
@@ -699,6 +743,149 @@ export const CashierDesk: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Card View (< 768px) */}
+        <div className="cashier-mobile-cards">
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '28px', color: 'var(--mute)' }}>
+              🔄 Streaming live cashier queue...
+            </div>
+          ) : transactions.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '28px', color: 'var(--mute)' }}>
+              ✅ No transactions match the selected filters.
+            </div>
+          ) : (
+            transactions.map(tx => {
+              const isDeposit = tx.type === 'deposit';
+              const isPending = tx.status === 'pending';
+              const isApproved = tx.status === 'approved';
+              const isBusy = processingId === tx.id;
+              const dt = new Date(tx.createdAt);
+
+              return (
+                <div
+                  key={`mob-${tx.type}-${tx.id}`}
+                  className="cashier-mobile-card"
+                  onClick={() => setInspectTx(tx)}
+                >
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div className="row" style={{ gap: '6px', alignItems: 'center' }}>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          background: isDeposit ? '#ecfdf5' : '#eff6ff',
+                          color: isDeposit ? '#059669' : '#2563eb'
+                        }}
+                      >
+                        {isDeposit ? '↓ DEPOSIT' : '↑ WITHDRAW'}
+                      </span>
+                      <span style={{ fontSize: '11.5px', color: 'var(--mute)' }}>
+                        {dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ·{' '}
+                        {dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '12px',
+                        background: isApproved ? '#ecfdf5' : isPending ? '#fef3c7' : '#fee2e2',
+                        color: isApproved ? '#065f46' : isPending ? '#b45309' : '#991b1b'
+                      }}
+                    >
+                      {isApproved ? 'Settled' : isPending ? 'Pending' : 'Rejected'}
+                    </span>
+                  </div>
+
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div className="row" style={{ gap: '6px', alignItems: 'center' }}>
+                      {tx.paymentMethod === 'Telebirr' ? (
+                        <TelebirrLogo size={15} />
+                      ) : tx.paymentMethod === 'M-Pesa' ? (
+                        <MpesaLogo size={15} />
+                      ) : (
+                        <CBELogo size={15} />
+                      )}
+                      <strong style={{ fontSize: '13px', color: 'var(--ink)' }}>{tx.userName}</strong>
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: '15px', color: isDeposit ? '#059669' : '#2563eb' }}>
+                      {isDeposit ? `+${fmt(tx.amount)}` : `-${fmt(tx.amount)}`} ETB
+                    </div>
+                  </div>
+
+                  <div className="row" style={{ justifyContent: 'space-between', fontSize: '12px', color: 'var(--mute)' }}>
+                    <span style={{ fontFamily: 'monospace' }}>
+                      Ref: <strong style={{ color: 'var(--ink)' }}>{tx.referenceNumber}</strong>
+                    </span>
+                    <span style={{ fontFamily: 'monospace' }}>{tx.targetAccountNumber || tx.accountNumber}</span>
+                  </div>
+
+                  <div className="row" style={{ gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                    {isPending && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleApprove(tx);
+                          }}
+                          style={{
+                            flex: 1,
+                            background: '#10b981',
+                            color: '#ffffff',
+                            padding: '6px 10px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            borderRadius: '8px',
+                            opacity: isBusy ? 0.6 : 1
+                          }}
+                        >
+                          {isBusy ? '...' : 'Approve'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={e => {
+                            e.stopPropagation();
+                            openRejectModal(tx);
+                          }}
+                          style={{
+                            flex: 1,
+                            background: '#fee2e2',
+                            color: '#991b1b',
+                            padding: '6px 10px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            borderRadius: '8px',
+                            opacity: isBusy ? 0.6 : 1
+                          }}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="enqu-btn-secondary"
+                      onClick={e => {
+                        e.stopPropagation();
+                        setInspectTx(tx);
+                      }}
+                      style={{ flex: isPending ? '0 0 auto' : 1, padding: '6px 12px', fontSize: '12px' }}
+                    >
+                      {tx.receiptImage ? 'Slip' : 'Audit'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
 
         {/* Pagination Controls */}

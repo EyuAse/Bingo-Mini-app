@@ -10,6 +10,7 @@ import { evaluateKenoTicket } from './kenoMath.ts';
 import { ProvablyFairKeno } from './provablyFair.ts';
 import { postgresWalletAdapter, PostgresWalletAdapter } from '../db/PostgresWalletAdapter.ts';
 import { query } from '../db.ts';
+import { telegramBotService } from '../services/telegramBotService.ts';
 
 export type KenoPhase = 'betting' | 'drawing' | 'settling';
 
@@ -856,6 +857,23 @@ export class KenoGameEngine extends EventEmitter {
         totalPayout: totalRoundPayout,
         settledTicketsCount: settledTickets.length
       });
+
+      // Fire-and-forget Keno Big Win announcement (non-blocking, cash wins only)
+      const topCashWinner = settledTickets
+        .filter(t => !t.isBonus && t.payoutAmount > 0)
+        .sort((a, b) => b.payoutAmount - a.payoutAmount)[0];
+      if (topCashWinner) {
+        void telegramBotService
+          .announceKenoWinner({
+            userId: topCashWinner.userId,
+            amount: topCashWinner.payoutAmount,
+            roundNumber: this.currentRoundNumber,
+            spotCount: topCashWinner.spotCount,
+            hitCount: topCashWinner.hitCount,
+            multiplier: topCashWinner.multiplier
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       console.error('❌ [Fast Keno Settlement Error]:', err);
     } finally {

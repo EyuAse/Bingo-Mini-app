@@ -6,6 +6,8 @@ export interface BotConfig {
   channelId?: string;
   autoPostMegaWins?: boolean;
   megaWinThreshold?: number;
+  autoPostKenoWins?: boolean;
+  kenoWinThreshold?: number;
 }
 
 export interface BroadcastOptions {
@@ -128,6 +130,8 @@ export class TelegramBotService {
     let channelId = process.env.TELEGRAM_CHANNEL_ID || '';
     let autoPostMegaWins = true;
     let megaWinThreshold = 300;
+    let autoPostKenoWins = false;
+    let kenoWinThreshold = 500;
 
     try {
       const settings = await this.getSettings();
@@ -137,6 +141,8 @@ export class TelegramBotService {
         if (k === 'telegram_channel_id' && v) channelId = v;
         if (k === 'telegram_auto_post_wins') autoPostMegaWins = v === 'true';
         if (k === 'telegram_mega_win_threshold') megaWinThreshold = parseFloat(v) || 300;
+        if (k === 'telegram_auto_post_keno_wins') autoPostKenoWins = v === 'true';
+        if (k === 'telegram_keno_win_threshold') kenoWinThreshold = parseFloat(v) || 500;
       }
     } catch (e) {
       // Table might still be initializing, use env vars
@@ -155,7 +161,9 @@ export class TelegramBotService {
       webAppUrl: webAppUrl.trim(),
       channelId: normalizedChannel,
       autoPostMegaWins,
-      megaWinThreshold
+      megaWinThreshold,
+      autoPostKenoWins,
+      kenoWinThreshold
     };
     this.lastConfigFetch = now;
     return this.cachedConfig;
@@ -1058,6 +1066,111 @@ export class TelegramBotService {
     } catch (e) {
       console.warn('Failed to announce winner on Telegram channel:', e);
     }
+  }
+
+  /**
+   * Automated Luxury Fast Keno Big-Win Channel Announcement (Non-blocking)
+   */
+  public async announceKenoWinner(params: {
+    userId: string;
+    amount: number;
+    roundNumber: number;
+    spotCount: number;
+    hitCount: number;
+    multiplier: number;
+  }) {
+    const cfg = await this.getConfig();
+    if (!cfg.autoPostKenoWins || !cfg.channelId || !cfg.token) {
+      return;
+    }
+    if (params.amount < (cfg.kenoWinThreshold || 500)) {
+      return;
+    }
+
+    let winnerLabel = 'VIP Keno Player';
+    try {
+      const uRes = await query(`SELECT full_name, telegram_username FROM users WHERE id = $1 LIMIT 1`, [params.userId]);
+      if (uRes.rows.length > 0) {
+        const u = uRes.rows[0];
+        winnerLabel = u.telegram_username ? `@${u.telegram_username}` : (u.full_name || 'VIP Keno Player');
+      }
+    } catch {}
+
+    const text =
+      `🎱 <b>FAST KENO VIP JACKPOT HIT!</b> ✨🔥\n\n` +
+      `👑 <b>Winner:</b> ${winnerLabel}\n` +
+      `💰 <b>Payout:</b> <b>+${params.amount.toFixed(2)} ETB</b> (${params.multiplier}x)\n` +
+      `🎯 <b>Precision:</b> ${params.hitCount}/${params.spotCount} Spots Matched\n` +
+      `🎲 <b>Round:</b> #${params.roundNumber}\n\n` +
+      `⚡ <i>New 80-ball draw every 60 seconds! Tap below to pick your lucky numbers now!</i>`;
+
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const kenoUrl = `https://t.me/${botUser}/play?startapp=keno`;
+
+    try {
+      await this.sendMessage(cfg.channelId, text, {
+        inlineKeyboard: [[{ text: '🎱 Play Fast Keno Now!', url: kenoUrl }]],
+        disablePreview: true
+      });
+      console.log(`🎱 [Telegram Keno Winner Posted] ${winnerLabel} won ${params.amount} ETB (Round #${params.roundNumber})`);
+    } catch (e) {
+      console.warn('Failed to announce Keno winner on Telegram channel:', e);
+    }
+  }
+
+  /**
+   * 1-Click Live Fast Keno Spotlight Poster for Admin Studio
+   */
+  public async postKenoSpotlight(params: {
+    targetType?: 'channel' | 'all_users' | 'test';
+    targetId?: string;
+    pinMessage?: boolean;
+  }) {
+    const cfg = await this.getConfig();
+    const meRes = await this.getMe();
+    const botUser = meRes.result?.username || 'LomiBingobot';
+    const kenoUrl = `https://t.me/${botUser}/play?startapp=keno`;
+
+    let latestRound = 0;
+    let hotNumbersText = '7 · 14 · 23 · 42 · 68 · 77';
+    let topPayout = 0;
+
+    try {
+      const roundRes = await query(
+        `SELECT round_number, drawn_numbers, total_payout FROM keno_rounds WHERE status = 'settled' ORDER BY settled_at DESC LIMIT 1`
+      );
+      if (roundRes.rows.length > 0) {
+        latestRound = parseInt(roundRes.rows[0].round_number || '0', 10);
+        const drawn: number[] = Array.isArray(roundRes.rows[0].drawn_numbers) ? roundRes.rows[0].drawn_numbers : [];
+        if (drawn.length > 0) {
+          hotNumbersText = drawn.slice(0, 8).join(' · ');
+        }
+        topPayout = parseFloat(roundRes.rows[0].total_payout || '0');
+      }
+    } catch {}
+
+    const roundLine = latestRound > 0 ? `🎲 <b>Last Settled Draw:</b> Round #${latestRound}\n` : '';
+    const payoutLine = topPayout > 0 ? `💸 <b>Last Round Payouts:</b> ${topPayout.toFixed(2)} ETB\n` : '';
+
+    const messageText =
+      `🎱 <b>LOMI FAST KENO — VIP 80-BALL ARENA</b> ✨💎\n\n` +
+      `Pick <b>1 to 10 Lucky Numbers</b> and win up to <b>10,000x</b> your stake every 60 seconds!\n\n` +
+      roundLine +
+      `🔥 <b>Hot Numbers:</b> <code>${hotNumbersText}</code>\n` +
+      payoutLine +
+      `⚡ <b>Instant Telebirr, CBE &amp; M-Pesa Cashouts</b>\n\n` +
+      `👑 Tap below to enter the Fast Keno Arena right now! 👇`;
+
+    return this.broadcast({
+      title: `🎱 Fast Keno VIP Spotlight${latestRound > 0 ? ` #${latestRound}` : ''}`,
+      messageText,
+      buttonText: '🎱 Play Fast Keno VIP Now',
+      buttonUrl: kenoUrl,
+      targetType: params.targetType || 'channel',
+      targetId: params.targetId || cfg.channelId,
+      pinMessage: Boolean(params.pinMessage)
+    });
   }
 
   /**

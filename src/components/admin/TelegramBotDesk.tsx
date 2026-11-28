@@ -19,6 +19,8 @@ interface BotStatus {
     channelId: string;
     autoPostMegaWins: boolean;
     megaWinThreshold: number;
+    autoPostKenoWins?: boolean;
+    kenoWinThreshold?: number;
   };
   metrics: {
     totalTelegramUsers: number;
@@ -93,7 +95,11 @@ export const TelegramBotDesk: React.FC = () => {
   const [webAppUrlInput, setWebAppUrlInput] = useState<string>('');
   const [autoPostMegaWins, setAutoPostMegaWins] = useState<boolean>(false);
   const [megaWinThreshold, setMegaWinThreshold] = useState<string>('500');
+  const [autoPostKenoWins, setAutoPostKenoWins] = useState<boolean>(false);
+  const [kenoWinThreshold, setKenoWinThreshold] = useState<string>('500');
   const [webhookUrlStatus, setWebhookUrlStatus] = useState<string>('');
+  const [campaignMode, setCampaignMode] = useState<'bingo' | 'keno' | 'dual'>('bingo');
+  const [isPostingKenoSpotlight, setIsPostingKenoSpotlight] = useState<boolean>(false);
 
   // Action Loading States
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
@@ -156,6 +162,7 @@ export const TelegramBotDesk: React.FC = () => {
     },
     {
       id: 'happy_hour',
+      mode: 'bingo' as const,
       icon: '🌙',
       name: 'Prime-Time Peak',
       sub: 'Evening Rush · Amharic & English',
@@ -168,6 +175,54 @@ export const TelegramBotDesk: React.FC = () => {
         '⚡ የቀጥታ ፈጣን ክፍያዎች\n\n' +
         'እድልዎን አሁኑኑ ይሞክሩ! 👇',
       btn: '🔥 Play Lomi Now'
+    },
+    {
+      id: 'keno_vip_launch',
+      mode: 'keno' as const,
+      icon: '🎱',
+      name: 'Fast Keno VIP Arena',
+      sub: '80-Ball Luxury · ?startapp=keno',
+      title: '🎱 LOMI FAST KENO — VIP 80-Ball Arena Live!',
+      banner: 'https://images.unsplash.com/photo-1596838132731-3301c3fd4317?w=800&auto=format&fit=crop&q=80',
+      caption:
+        '🎱 <b>ሎሚ ፈጣን ኬኖ — VIP 80-ኳስ አሬና!</b> ✨💎\n\n' +
+        '🎯 ከ1 እስከ 10 እድለኛ ቁጥሮችን ይምረጡ — በየ60 ሰከንዱ አዲስ እጣ!\n' +
+        '🏆 እስከ <b>10,000x</b> የሚደርስ ታላቅ የማባዣ ሽልማት\n' +
+        '⚡ ፈጣን ገቢ እና ወጪ በቴሌብር፣ ሲቢኢ እና ኤም-ፔሳ\n\n' +
+        '<i>Pick 1–10 lucky numbers &amp; win up to 10,000x every 60 seconds!</i> 👇',
+      btn: '🎱 Play Fast Keno Now'
+    },
+    {
+      id: 'keno_10spot',
+      mode: 'keno' as const,
+      icon: '💎',
+      name: '10,000x Keno Jackpot',
+      sub: 'High-Roller Spotlight · ?startapp=keno',
+      title: '💎 10,000x Fast Keno Jackpot Spotlight!',
+      banner: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?w=800&auto=format&fit=crop&q=80',
+      caption:
+        '💎 <b>10,000x የፈጣን ኬኖ ጃክፖት!</b> 🎱🔥\n\n' +
+        '💰 10 ብር ብቻ መድበው እስከ <b>100,000 ETB</b> ድረስ ያሸንፉ!\n' +
+        '🔐 100% ፍትሃዊ SHA-256 Provably Fair RNG\n' +
+        '⚡ ቅጽበታዊ የአሸናፊነት ክፍያ ወደ ዋሌትዎ\n\n' +
+        'ቁጥሮችዎን አሁኑኑ ይምረጡ! 👇',
+      btn: '💎 Claim 10,000x Keno Shot'
+    },
+    {
+      id: 'dual_vip',
+      mode: 'dual' as const,
+      icon: '👑',
+      name: 'Bingo + Keno Dual VIP',
+      sub: 'Combined Luxury Casino Promo',
+      title: '👑 Lomi VIP Casino: 75-Ball Bingo & 80-Ball Fast Keno!',
+      banner: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=800&auto=format&fit=crop&q=80',
+      caption:
+        '👑 <b>ሎሚ VIP ካዚኖ — ቢንጎ እና ፈጣን ኬኖ በአንድ ላይ!</b> 🍋🎱\n\n' +
+        '🎲 <b>Live Bingo:</b> 10, 20, 50 &amp; 100 ETB ክፍሎች በቀጥታ\n' +
+        '🎱 <b>Fast Keno:</b> በየ60 ሰከንዱ እስከ <b>10,000x</b> ሽልማት\n' +
+        `🎁 አዲስ ተጫዋቾች <b>${registerBonus} ETB ነፃ ቦነስ</b> ያገኛሉ!\n\n` +
+        'ዛሬውኑ ይቀላቀሉ እና ያሸንፉ! 👇',
+      btn: '👑 Enter Lomi VIP Arena'
     }
   ];
 
@@ -212,6 +267,8 @@ export const TelegramBotDesk: React.FC = () => {
           }
           setAutoPostMegaWins(Boolean(sData.config?.autoPostMegaWins));
           setMegaWinThreshold(String(sData.config?.megaWinThreshold ?? 500));
+          setAutoPostKenoWins(Boolean(sData.config?.autoPostKenoWins));
+          setKenoWinThreshold(String(sData.config?.kenoWinThreshold ?? 500));
           if (sData.bot?.username) {
             setBtnUrl(`https://t.me/${sData.bot.username}/play`);
           }
@@ -281,12 +338,42 @@ export const TelegramBotDesk: React.FC = () => {
       .replace(/\n/g, '<br/>');
   };
 
-  const handleApplyTemplate = (tpl: (typeof TEMPLATES)[0]) => {
+  const handleApplyTemplate = (tpl: any) => {
     setCampaignTitle(tpl.title);
     setCaption(tpl.caption);
     setBannerUrl(tpl.banner);
     setBtnText(tpl.btn);
+    const botUsernameClean = (status?.bot?.username || 'LomiBingobot').replace(/^@/, '');
+    setBtnUrl(
+      tpl.mode === 'keno'
+        ? `https://t.me/${botUsernameClean}/play?startapp=keno`
+        : `https://t.me/${botUsernameClean}/play`
+    );
     showToast(`✨ Loaded template: ${tpl.name}`);
+  };
+
+  const handlePostKenoSpotlight = async () => {
+    setIsPostingKenoSpotlight(true);
+    try {
+      const targetType = targetDest === 'channel' ? 'channel' : targetDest === 'test' ? 'test' : 'all_users';
+      const targetId = targetDest === 'channel' ? channelInput.trim() : undefined;
+      const res = await apiFetch('/admin/telegram/keno-spotlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetType, targetId, pinMessage: false })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`🎱 ${data.message || 'Live Keno VIP Spotlight posted!'}`);
+        void loadData();
+      } else {
+        showToast(`❌ ${data.error || data.message || 'Failed to post Keno spotlight'}`);
+      }
+    } catch {
+      showToast('❌ Network error posting Keno spotlight');
+    } finally {
+      setIsPostingKenoSpotlight(false);
+    }
   };
 
   const handleTestChannel = async () => {
@@ -459,6 +546,7 @@ export const TelegramBotDesk: React.FC = () => {
     setIsSavingConfig(true);
     try {
       const thresholdNum = Number(megaWinThreshold);
+      const kenoThresholdNum = Number(kenoWinThreshold);
       const res = await apiFetch('/admin/telegram/configure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -466,7 +554,9 @@ export const TelegramBotDesk: React.FC = () => {
           webAppUrl: webAppUrlInput.trim(),
           channelId: channelInput.trim(),
           autoPostMegaWins,
-          megaWinThreshold: Number.isFinite(thresholdNum) && thresholdNum > 0 ? thresholdNum : 500
+          megaWinThreshold: Number.isFinite(thresholdNum) && thresholdNum > 0 ? thresholdNum : 500,
+          autoPostKenoWins,
+          kenoWinThreshold: Number.isFinite(kenoThresholdNum) && kenoThresholdNum > 0 ? kenoThresholdNum : 500
         })
       });
       const data = await res.json();
@@ -722,9 +812,43 @@ export const TelegramBotDesk: React.FC = () => {
               </button>
             </div>
 
-            <div className="tg-sh">Start from a template</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+              <div className="tg-sh" style={{ margin: 0 }}>Start from a template</div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {([
+                  { id: 'bingo', label: '🍋 Bingo' },
+                  { id: 'keno', label: '🎱 Fast Keno' },
+                  { id: 'dual', label: '👑 Dual VIP' }
+                ] as const).map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`tg-btn ${campaignMode === m.id ? 'k' : ''}`}
+                    style={{ padding: '5px 12px', fontSize: '12px' }}
+                    onClick={() => setCampaignMode(m.id)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="tg-btn"
+                  style={{
+                    padding: '5px 12px',
+                    fontSize: '12px',
+                    background: '#111827',
+                    color: '#facc15',
+                    borderColor: '#facc15'
+                  }}
+                  onClick={() => void handlePostKenoSpotlight()}
+                  disabled={isPostingKenoSpotlight}
+                >
+                  {isPostingKenoSpotlight ? 'Posting Keno...' : '⚡ 1-Click Keno Spotlight'}
+                </button>
+              </div>
+            </div>
             <div className="tg-tpls">
-              {TEMPLATES.map(tpl => {
+              {TEMPLATES.filter(t => ((t as any).mode || 'bingo') === campaignMode).map(tpl => {
                 const isSelected = campaignTitle === tpl.title;
                 return (
                   <button
@@ -1181,8 +1305,29 @@ export const TelegramBotDesk: React.FC = () => {
                   checked={autoPostMegaWins}
                   onChange={e => setAutoPostMegaWins(e.target.checked)}
                 />
-                Automatically announce Mega Wins in the official Telegram channel
+                Automatically announce Bingo Mega Wins in the official Telegram channel
               </label>
+
+              <div className="tg-2c" style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--line)' }}>
+                <div>
+                  <label style={{ marginTop: 0 }}>Fast Keno Big-Win Auto-Post Threshold (ETB)</label>
+                  <input
+                    type="text"
+                    value={kenoWinThreshold}
+                    onChange={e => setKenoWinThreshold(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <label className="tg-pin" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={autoPostKenoWins}
+                      onChange={e => setAutoPostKenoWins(e.target.checked)}
+                    />
+                    🎱 Auto-post Fast Keno Big Wins (?startapp=keno)
+                  </label>
+                </div>
+              </div>
 
               <div className="tg-foot" style={{ marginTop: '18px', gap: '10px', flexWrap: 'wrap' }}>
                 <button

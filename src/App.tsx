@@ -66,6 +66,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 
 const KenoPage = lazyWithRetry(() => import('./pages/KenoPage.tsx'), 'keno');
 import { telegramService } from './services/telegramService.ts';
+import { apiClient } from './services/apiClient.ts';
 import { AccountInfoPage } from './pages/AccountInfoPage.tsx';
 import { HelpCenterPage } from './pages/HelpCenterPage.tsx';
 import { AboutLomiPage } from './pages/AboutLomiPage.tsx';
@@ -80,11 +81,26 @@ export const App: React.FC = () => {
   const { user, isAuthenticated, isLoading, isFirstTimeTelegramUser, dismissFirstTimeModal, concurrentSessionNotice } = useAuth();
   const { addUser, registerBonus } = useAdmin();
   const { addBonus } = useWallet();
+  const handledStartParamRef = React.useRef(false);
 
-  // Seamless routing: If user is authenticated in Telegram, jump straight into games!
+  // Seamless routing: If user is authenticated in Telegram, jump straight into games (or Keno via ?startapp=keno)!
   useEffect(() => {
     if (isAuthenticated && (currentPage === 'landing' || currentPage === 'login' || currentPage === 'signup')) {
       switchPage('games');
+      if (!handledStartParamRef.current) {
+        handledStartParamRef.current = true;
+        const startParam = telegramService.getStartParam();
+        if (startParam === 'keno') {
+          apiClient.keno
+            .getFeatureFlag()
+            .then(res => {
+              if (res?.playable) {
+                switchPage('keno');
+              }
+            })
+            .catch(() => {});
+        }
+      }
     }
   }, [isAuthenticated, currentPage, switchPage]);
 

@@ -43,7 +43,9 @@ router.get('/status', async (_req, res) => {
         webAppUrl: config.webAppUrl,
         channelId: config.channelId,
         autoPostMegaWins: config.autoPostMegaWins,
-        megaWinThreshold: config.megaWinThreshold
+        megaWinThreshold: config.megaWinThreshold,
+        autoPostKenoWins: config.autoPostKenoWins,
+        kenoWinThreshold: config.kenoWinThreshold
       },
       metrics: {
         totalTelegramUsers: parseInt(countRes.rows[0]?.total_telegram_users || '0', 10),
@@ -77,7 +79,7 @@ router.get('/channel-health', async (req, res) => {
  */
 router.post('/configure', async (req, res) => {
   try {
-    const { token, webAppUrl, channelId, autoPostMegaWins, megaWinThreshold } = req.body;
+    const { token, webAppUrl, channelId, autoPostMegaWins, megaWinThreshold, autoPostKenoWins, kenoWinThreshold } = req.body;
 
     const upsertSetting = async (key: string, val: string) => {
       await query(
@@ -117,6 +119,14 @@ router.post('/configure', async (req, res) => {
       await upsertSetting('telegram_mega_win_threshold', megaWinThreshold.toString());
     }
 
+    if (typeof autoPostKenoWins === 'boolean') {
+      await upsertSetting('telegram_auto_post_keno_wins', autoPostKenoWins ? 'true' : 'false');
+    }
+
+    if (typeof kenoWinThreshold === 'number') {
+      await upsertSetting('telegram_keno_win_threshold', kenoWinThreshold.toString());
+    }
+
     telegramBotService.clearConfigCache();
     const updated = await telegramBotService.getConfig();
 
@@ -128,7 +138,9 @@ router.post('/configure', async (req, res) => {
         webAppUrl: updated.webAppUrl,
         channelId: updated.channelId,
         autoPostMegaWins: updated.autoPostMegaWins,
-        megaWinThreshold: updated.megaWinThreshold
+        megaWinThreshold: updated.megaWinThreshold,
+        autoPostKenoWins: updated.autoPostKenoWins,
+        kenoWinThreshold: updated.kenoWinThreshold
       }
     });
   } catch (err: any) {
@@ -462,6 +474,28 @@ router.post('/broadcast', async (req, res) => {
   } catch (err: any) {
     console.error('Error creating broadcast:', err);
     return res.status(500).json({ success: false, error: err.message || 'Failed to send broadcast' });
+  }
+});
+
+/**
+ * 4b. 1-Click Live Fast Keno Spotlight Post
+ * POST /api/admin/telegram/keno-spotlight
+ */
+router.post('/keno-spotlight', async (req, res) => {
+  try {
+    const { targetType, targetId, pinMessage } = req.body || {};
+    const result = await telegramBotService.postKenoSpotlight({
+      targetType: targetType || 'channel',
+      targetId,
+      pinMessage: Boolean(pinMessage)
+    });
+    if (result.success) {
+      return res.json(result);
+    }
+    return res.status(400).json(result);
+  } catch (err: any) {
+    console.error('Error posting Keno spotlight:', err);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to post Keno spotlight' });
   }
 });
 

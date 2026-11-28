@@ -189,29 +189,47 @@ router.post('/telegram', async (req, res) => {
           console.log(`🎁 [Referral Link] User ${newUser.id} attributed to referrer ${referrerId}`);
         }
 
-        // Create Wallet with 10 ETB Welcome Bonus
+        // Read dynamic registration bonus setting with safe 10.00 ETB fallback
+        let regBonus = 10.0;
+        try {
+          const cfgRes = await client.query(`SELECT reg_bonus_enabled, reg_bonus_amount FROM bonus_reward_settings WHERE id = 1`);
+          if (cfgRes.rows.length > 0) {
+            regBonus = cfgRes.rows[0].reg_bonus_enabled
+              ? Math.max(0, parseFloat(cfgRes.rows[0].reg_bonus_amount ?? '10') || 0)
+              : 0;
+          }
+        } catch {}
+
+        // Create Wallet with Welcome Bonus
         const newWalletRes = await client.query(
           `INSERT INTO wallets (user_id, balance, bonus, locked_balance)
-           VALUES ($1, 0.00, 10.00, 0.00)
+           VALUES ($1, 0.00, $2, 0.00)
            RETURNING *`,
-          [newUser.id]
+          [newUser.id, regBonus]
         );
         const newWallet = newWalletRes.rows[0];
 
         // Record Welcome Bonus Ledger Transaction
-        await client.query(
-          `INSERT INTO wallet_transactions (user_id, type, amount, balance_after, reference_code, status, payment_method, description)
-           VALUES ($1, 'bonus', 10.00, 10.00, $2, 'completed', 'welcome_reward', 'Telegram Mini App 10 ETB Registration Bonus')`,
-          [newUser.id, `BONUS-TG-${tgIdNum}-${Date.now().toString().slice(-6)}`]
-        );
+        if (regBonus > 0) {
+          await client.query(
+            `INSERT INTO wallet_transactions (user_id, type, amount, balance_after, reference_code, status, payment_method, description)
+             VALUES ($1, 'bonus', $2, $2, $3, 'completed', 'welcome_reward', $4)`,
+            [
+              newUser.id,
+              regBonus,
+              `BONUS-TG-${tgIdNum}-${Date.now().toString().slice(-6)}`,
+              `Telegram Mini App ${regBonus} ETB Registration Bonus`
+            ]
+          );
+        }
 
-        return { user: newUser, wallet: newWallet };
+        return { user: newUser, wallet: newWallet, regBonus };
       });
 
       userRow = result.user;
       walletRow = {
         balance: parseFloat(result.wallet.balance || '0'),
-        bonus: parseFloat(result.wallet.bonus || '10.00'),
+        bonus: parseFloat(result.wallet.bonus ?? String(result.regBonus)),
         lockedBalance: parseFloat(result.wallet.locked_balance || '0')
       };
 
@@ -223,7 +241,7 @@ router.post('/telegram', async (req, res) => {
         telegramUsername: userRow.telegram_username,
         role: userRow.role,
         balance: 0,
-        bonus: 10,
+        bonus: result.regBonus,
         createdAt: userRow.created_at
       });
     }
@@ -334,19 +352,31 @@ router.post('/register', async (req, res) => {
         console.log(`🎁 [Referral Link Web] User ${newUser.id} attributed to referrer ${referrerId}`);
       }
 
+      let regBonus = 10.0;
+      try {
+        const cfgRes = await client.query(`SELECT reg_bonus_enabled, reg_bonus_amount FROM bonus_reward_settings WHERE id = 1`);
+        if (cfgRes.rows.length > 0) {
+          regBonus = cfgRes.rows[0].reg_bonus_enabled
+            ? Math.max(0, parseFloat(cfgRes.rows[0].reg_bonus_amount ?? '10') || 0)
+            : 0;
+        }
+      } catch {}
+
       const newWalletRes = await client.query(
         `INSERT INTO wallets (user_id, balance, bonus, locked_balance)
-         VALUES ($1, 0.00, 10.00, 0.00)
+         VALUES ($1, 0.00, $2, 0.00)
          RETURNING *`,
-        [newUser.id]
+        [newUser.id, regBonus]
       );
       const newWallet = newWalletRes.rows[0];
 
-      await client.query(
-        `INSERT INTO wallet_transactions (user_id, type, amount, balance_after, reference_code, status, payment_method, description)
-         VALUES ($1, 'bonus', 10.00, 10.00, $2, 'completed', 'welcome_reward', 'Web 10 ETB Registration Bonus')`,
-        [newUser.id, `BONUS-WEB-${Date.now().toString().slice(-6)}`]
-      );
+      if (regBonus > 0) {
+        await client.query(
+          `INSERT INTO wallet_transactions (user_id, type, amount, balance_after, reference_code, status, payment_method, description)
+           VALUES ($1, 'bonus', $2, $2, $3, 'completed', 'welcome_reward', $4)`,
+          [newUser.id, regBonus, `BONUS-WEB-${Date.now().toString().slice(-6)}`, `Web ${regBonus} ETB Registration Bonus`]
+        );
+      }
 
       return { user: newUser, wallet: newWallet };
     });

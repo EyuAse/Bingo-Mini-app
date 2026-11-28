@@ -12,6 +12,7 @@ import { KenoAdminDesk } from '../components/admin/KenoAdminDesk.tsx';
 import { TelegramBotDesk } from '../components/admin/TelegramBotDesk.tsx';
 import { BotEngineControllerDesk } from '../components/admin/BotEngineControllerDesk.tsx';
 import { OfficialAccountsDesk } from '../components/admin/OfficialAccountsDesk.tsx';
+import { BonusRewardsDesk } from '../components/admin/BonusRewardsDesk.tsx';
 import '../styles/admin-enqu.css';
 import '../styles/admin-official-accounts.css';
 
@@ -20,6 +21,7 @@ const TAB_TITLES: Record<AdminTab, string> = {
   cashflow: '📈 Cash-flow & reward alert',
   cashier: '📥 P2P Cashier',
   'official-accounts': '🏛️ Official Accounts',
+  'bonus-rewards': '🎁 Bonus & Rewards',
   users: '👥 Player Accounts',
   'bot-engine': '🎚️ Bot Engine (0-50)',
   bots: '🤖 200 Bot Accounts',
@@ -83,6 +85,7 @@ export const AdminPage: React.FC = () => {
           {activeTab === 'overview' && <DashboardOverview onNavigateTab={setActiveTab} />}
           {activeTab === 'cashier' && <CashierDesk />}
           {activeTab === 'official-accounts' && <OfficialAccountsDesk />}
+          {activeTab === 'bonus-rewards' && <BonusRewardsDesk />}
           {activeTab === 'cashflow' && <CashflowDesk />}
           {activeTab === 'users' && <PlayerAccountsDesk />}
           {activeTab === 'bots' && <BotAccountsDesk />}

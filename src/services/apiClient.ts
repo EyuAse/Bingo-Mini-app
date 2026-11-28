@@ -898,6 +898,79 @@ export const apiClient = {
         headers: { ...adminHeaders }
       });
       return handleResponse<{ success: boolean; balanceSheet: any }>(res);
+    },
+
+    // --- Bonus & Reward Management ---
+    rewards: {
+      async getKpis() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/kpis`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; kpis: any }>(res);
+      },
+
+      async getSettings() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/settings`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; settings: any; auditLogs: any[] }>(res);
+      },
+
+      async saveSettings(payload: {
+        regBonusEnabled: boolean;
+        regBonusAmount: number;
+        regBonusExpiresDays: number;
+        refBonusEnabled: boolean;
+        refBonusPercent: number;
+        refMinDeposit: number;
+        refMaxCap: number;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; error?: string }>(res);
+      },
+
+      async getBonusWallets(params?: { page?: number; limit?: number; search?: string }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const qs = new URLSearchParams();
+        if (params?.page) qs.set('page', String(params.page));
+        if (params?.limit) qs.set('limit', String(params.limit));
+        if (params?.search) qs.set('search', params.search);
+        const res = await fetch(`${API_BASE}/admin/rewards/bonus-wallets?${qs.toString()}`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; players: any[]; pagination: any }>(res);
+      },
+
+      async getHistory() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/history`, {
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; history: any[] }>(res);
+      },
+
+      async adjustBonus(payload: {
+        type: 'add' | 'deduct';
+        userId: string;
+        amount: number;
+        reason: string;
+        note: string;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/rewards/adjust-bonus`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; message?: string; bonus?: number; error?: string }>(res);
+      }
     }
   },
 

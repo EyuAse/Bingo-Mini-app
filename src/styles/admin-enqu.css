@@ -366,8 +366,10 @@ html:has(.admin-fullscreen-root) {
    ============================================================ */
 .admin-tab-content.enqu-overview-mode {
   padding: 0 !important;
-  max-width: none !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
   width: 100% !important;
+  overflow-x: hidden !important;
   background: #e8e6e9 !important;
   min-height: 100vh;
 }
@@ -375,7 +377,9 @@ html:has(.admin-fullscreen-root) {
 .enqu-dashboard-main {
   padding: 22px 24px;
   overflow-y: auto;
+  overflow-x: hidden;
   min-width: 0;
+  max-width: 100%;
   background: var(--panel);
   font-family: Urbanist, "Helvetica Neue", Arial, sans-serif;
   color: var(--ink);
@@ -432,6 +436,7 @@ html:has(.admin-fullscreen-root) {
   border-radius: 20px;
   padding: 15px 16px;
   min-width: 0;
+  max-width: 100%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 
@@ -9505,7 +9510,9 @@ tr.sel td {
 /* Ensure full width on .enqu-dashboard-main */
 .enqu-dashboard-main {
   width: 100% !important;
-  max-width: none !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow-x: hidden !important;
   box-sizing: border-box !important;
 }
 
@@ -9737,6 +9744,46 @@ tr.sel td {
   .cashier-tx-table,
   .bots-table-light {
     min-width: 660px !important;
+  }
+}
+
+/* 3. P2P Cashier Responsive Desktop Table & Mobile Cards */
+.enqu-dashboard-main table.cashier-compact-table {
+  min-width: 760px !important;
+  width: 100% !important;
+  table-layout: auto !important;
+}
+
+.enqu-dashboard-main table.cashier-compact-table th,
+.enqu-dashboard-main table.cashier-compact-table td {
+  padding: 9px 8px !important;
+}
+
+.cashier-mobile-cards {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .cashier-table-desktop {
+    display: none !important;
+  }
+
+  .cashier-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .cashier-mobile-card {
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   }
 }
 
