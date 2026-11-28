@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAdmin, TransactionRequest } from '../../context/AdminContext.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { TelebirrLogo, CBELogo } from '../wallet/PaymentLogos.tsx';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
 type FilterType =
   | 'pending'
@@ -100,7 +101,12 @@ export const CashierDesk: React.FC = () => {
   };
 
   return (
-    <div className="fresh-cashier-desk-container">
+    <div className="enqu-desk-shell fresh-cashier-desk-container">
+      <EnquDeskHeader
+        title="Cashier Queue"
+        subtitle="Verify SMS references, inspect receipts, and release player balances"
+        badge={`${pendingTotalCount} Pending`}
+      />
       {/* 1. Hero Desk Banner with Lemon Slice Artwork */}
       <div className="cashier-hero-desk-banner">
         <div className="hero-banner-left">

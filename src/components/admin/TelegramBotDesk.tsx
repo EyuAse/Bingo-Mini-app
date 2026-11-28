@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { getApiBase, LIVE_BACKEND_ORIGIN } from '../../config/env.ts';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
 interface BotStatus {
   isConnected: boolean;
@@ -562,7 +563,12 @@ export const TelegramBotDesk: React.FC = () => {
   };
 
   return (
-    <div className="telegram-bot-desk-container" style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
+    <div className="enqu-desk-shell telegram-bot-desk-container">
+      <EnquDeskHeader
+        title="Telegram Bot & Ads"
+        subtitle="Bot link status, command menu, welcome greeting, and channel broadcasts"
+        badge={status?.isConnected ? 'Bot Online' : 'Checking'}
+      />
       
       {/* 1. Header Overview KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginBottom: '24px' }}>

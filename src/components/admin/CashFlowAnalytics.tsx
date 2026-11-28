@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAdmin } from '../../context/AdminContext.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { TelebirrLogo, CBELogo } from '../wallet/PaymentLogos.tsx';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
 export const CashFlowAnalytics: React.FC = () => {
   const {
@@ -60,7 +61,12 @@ export const CashFlowAnalytics: React.FC = () => {
   };
 
   return (
-    <div className="cashflow-analytics-wrapper">
+    <div className="enqu-desk-shell cashflow-analytics-wrapper">
+      <EnquDeskHeader
+        title="Cash Flow & Revenue"
+        subtitle="Telebirr & CBE settlement audit, inflows, and net house commission"
+        badge="Live Audit"
+      />
       {/* 1. Hero Revenue & Settlement Desk Banner */}
       <div className="cashflow-hero-banner">
         <div className="cf-hero-left">

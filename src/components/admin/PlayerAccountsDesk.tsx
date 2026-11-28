@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAdmin, UserAccount } from '../../context/AdminContext.tsx';
 import { useApp } from '../../context/AppContext.tsx';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
 export const PlayerAccountsDesk: React.FC = () => {
   const {
@@ -98,7 +99,12 @@ export const PlayerAccountsDesk: React.FC = () => {
   };
 
   return (
-    <div className="player-desk-container">
+    <div className="enqu-desk-shell player-desk-container">
+      <EnquDeskHeader
+        title="Player Accounts"
+        subtitle="Search, audit wallets, adjust balances, and manage player status"
+        badge={`${Number(totalPlayers || 0).toLocaleString()} Registered`}
+      />
       {/* 1. Hero Player Directory Banner */}
       <div className="player-hero-banner">
         <div className="player-hero-left">

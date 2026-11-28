@@ -200,11 +200,14 @@ export const KenoAdminDesk: React.FC<KenoAdminDeskProps> = ({ view, onNavigateVi
         {isSidebarCollapsed && (
           <button
             type="button"
-            className="enqu-btn-secondary"
+            className="btn-chatgpt-toggle"
             onClick={toggleSidebar}
             title="Open sidebar"
           >
-            ☰
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              <line x1="9" y1="3" x2="9" y2="21" />
+            </svg>
           </button>
         )}
         <h1>{view === 'dashboard' ? 'Keno Dashboard' : 'Keno Rounds & Tickets'}</h1>

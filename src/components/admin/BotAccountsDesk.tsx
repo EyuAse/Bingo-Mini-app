@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiClient } from '../../services/apiClient.ts';
 import { useApp } from '../../context/AppContext.tsx';
+import { EnquDeskHeader } from './EnquDeskHeader.tsx';
 
 interface BotUser {
   id: string;
@@ -83,7 +84,12 @@ export const BotAccountsDesk: React.FC = () => {
   const displayedBots = filteredBots.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
-    <div className="bots-desk-container" style={{ padding: '0 4px' }}>
+    <div className="enqu-desk-shell bots-desk-container">
+      <EnquDeskHeader
+        title="Bot Player Accounts"
+        subtitle="200 Neon PostgreSQL standby bot accounts & house-backed wallets"
+        badge={`${totalBots} Bots`}
+      />
       {/* 1. Hero Banner */}
       <div className="bots-hero-banner" style={{ border: '1.5px solid #e2e8f0', borderRadius: '20px', padding: '24px', marginBottom: '20px' }}>
         <div className="bots-hero-left">
