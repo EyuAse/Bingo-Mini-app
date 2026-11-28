@@ -28,7 +28,7 @@ import { telegramService } from './services/telegramService.ts';
 import { AccountInfoPage } from './pages/AccountInfoPage.tsx';
 import { HelpCenterPage } from './pages/HelpCenterPage.tsx';
 import { AboutLomiPage } from './pages/AboutLomiPage.tsx';
-import { AdminPage } from './pages/AdminPage.tsx';
+const AdminPage = React.lazy(() => import('./pages/AdminPage.tsx').then(m => ({ default: m.AdminPage })));
 import { AppSplashScreen } from './components/common/AppSplashScreen.tsx';
 
 export const App: React.FC = () => {
@@ -73,7 +73,9 @@ export const App: React.FC = () => {
   if (currentPage === 'admin') {
     return (
       <div className="admin-fullscreen-root">
-        <AdminPage />
+        <React.Suspense fallback={null}>
+          <AdminPage />
+        </React.Suspense>
         <Toast />
       </div>
     );

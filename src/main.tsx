@@ -22,7 +22,6 @@ import './styles/wallet.css';
 import './styles/navigation.css';
 import './styles/bingo.css';
 import './styles/landing.css';
-import './styles/admin.css';
 import './styles/auth.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
