@@ -34,8 +34,17 @@ async function main() {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`
   );
 
+  const stagingUrlVal = process.env.TELEGRAM_WEBAPP_URL || 'https://lomi-bingo-staging.onrender.com';
+
   await pool.query(
-    `DELETE FROM admin_settings WHERE key IN ('telegram_channel_id', 'telegram_webapp_url')`
+    `INSERT INTO admin_settings (key, value, updated_at)
+     VALUES ('telegram_webapp_url', $1, CURRENT_TIMESTAMP)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+    [stagingUrlVal]
+  );
+
+  await pool.query(
+    `DELETE FROM admin_settings WHERE key = 'telegram_channel_id'`
   );
 
   const userCountRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM users`);

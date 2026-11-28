@@ -322,22 +322,46 @@ app.post(['/api/telegram-webhook', '/api/telegram/webhook', '/telegram-webhook']
 });
 
 // Production Edge Shield: Offload all static frontend & asset traffic to Cloudflare CDN to preserve 0 MB Render bandwidth
-const cloudflareFrontendUrl = (process.env.TELEGRAM_WEBAPP_URL || 'https://bingo-mini-app.asefaeyob962.workers.dev').replace(/\/+$/, '');
-app.use((req, res, next) => {
-  if (
-    req.path.startsWith('/api') ||
-    req.path.startsWith('/socket.io') ||
-    req.path.startsWith('/telegram-webhook')
-  ) {
-    return next();
-  }
-  if (req.method === 'GET' || req.method === 'HEAD') {
-    const targetUrl = `${cloudflareFrontendUrl}${req.url}`;
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    return res.redirect(301, targetUrl);
-  }
-  next();
-});
+// On isolated Staging Render (when SERVE_DIST_IN_STAGING=true), serve local dist/ directly so Staging tests never touch Cloudflare.
+const distPath = path.resolve(__dirname, '..', 'dist');
+const distIndexFile = path.join(distPath, 'index.html');
+const serveDistInStaging = process.env.SERVE_DIST_IN_STAGING === 'true' && fs.existsSync(distIndexFile);
+
+if (serveDistInStaging) {
+  console.log('🧪 [Staging Static Server] Serving built frontend from dist/ (SERVE_DIST_IN_STAGING=true)');
+  app.use(express.static(distPath, { maxAge: '1h' }));
+  app.use((req, res, next) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/socket.io') ||
+      req.path.startsWith('/telegram-webhook')
+    ) {
+      return next();
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.sendFile(distIndexFile);
+    }
+    next();
+  });
+} else {
+  const cloudflareFrontendUrl = (process.env.TELEGRAM_WEBAPP_URL || 'https://bingo-mini-app.asefaeyob962.workers.dev').replace(/\/+$/, '');
+  app.use((req, res, next) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/socket.io') ||
+      req.path.startsWith('/telegram-webhook')
+    ) {
+      return next();
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const targetUrl = `${cloudflareFrontendUrl}${req.url}`;
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.redirect(301, targetUrl);
+    }
+    next();
+  });
+}
 
 // Global Error Handler
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
