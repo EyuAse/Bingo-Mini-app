@@ -204,8 +204,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({ onNavigate
         </div>
       </div>
 
-      {/* 4. Quick Operational Shortcuts (.g4) */}
-      <div className="grid g4" style={{ marginBottom: '14px' }}>
+      {/* 4. Quick Operational Shortcuts */}
+      <div
+        className="grid"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+          gap: '14px',
+          marginBottom: '14px'
+        }}
+      >
         <div className="card" style={{ cursor: 'pointer' }} onClick={() => onNavigateTab('cashier')}>
           <div className="lab">Cashier Queue</div>
           <div className="tr" style={{ marginTop: '6px' }}>
@@ -225,9 +233,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({ onNavigate
           </div>
         </div>
         <div className="card" style={{ cursor: 'pointer' }} onClick={() => onNavigateTab('keno-dashboard')}>
-          <div className="lab">Fast Keno 80-Ball</div>
+          <div className="lab">🎱 Fast Keno 80-Ball</div>
           <div className="tr" style={{ marginTop: '6px' }}>
-            <strong style={{ color: 'var(--ink)' }}>Canary &amp; Ledger</strong> controls →
+            <strong style={{ color: 'var(--ink)' }}>Rollout &amp; Ledger</strong> controls →
+          </div>
+        </div>
+        <div className="card" style={{ cursor: 'pointer' }} onClick={() => onNavigateTab('aviator-dashboard')}>
+          <div className="lab">✈️ Aviator Crash</div>
+          <div className="tr" style={{ marginTop: '6px' }}>
+            <strong style={{ color: 'var(--ink)' }}>Rollout &amp; Exposure</strong> controls →
+          </div>
+        </div>
+        <div className="card" style={{ cursor: 'pointer' }} onClick={() => onNavigateTab('all-games-history')}>
+          <div className="lab">🎮 All Games History</div>
+          <div className="tr" style={{ marginTop: '6px' }}>
+            <strong style={{ color: 'var(--ink)' }}>Bingo · Keno · Aviator</strong> GGR →
           </div>
         </div>
       </div>

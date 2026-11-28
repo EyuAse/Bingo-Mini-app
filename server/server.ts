@@ -403,8 +403,10 @@ if (serveDistInStaging) {
     }
     if (req.method === 'GET' || req.method === 'HEAD') {
       const targetUrl = `${cloudflareFrontendUrl}${req.url}`;
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.redirect(301, targetUrl);
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return res.redirect(302, targetUrl);
     }
     next();
   });
