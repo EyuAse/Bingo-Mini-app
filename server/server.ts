@@ -23,6 +23,9 @@ import telegramBotRouter from './routes/telegramBot.ts';
 import kenoRouter from './routes/keno.ts';
 import aviatorRouter from './routes/aviator.ts';
 import { adminAviatorRouter } from './routes/admin_aviator.ts';
+import { publicAffiliatesRouter } from './routes/affiliates_public.ts';
+import { affiliatePortalRouter } from './routes/affiliate_portal.ts';
+import { registerAffiliateEventObserver } from './services/affiliateEventObserver.ts';
 import { setupGameSockets } from './sockets/gameSocket.ts';
 import { setupKenoSockets } from './sockets/kenoSocket.ts';
 import { setupAviatorSockets } from './sockets/aviatorSocket.ts';
@@ -332,6 +335,8 @@ app.use('/api/telegram', telegramBotRouter);
 app.use('/api/keno', kenoRouter);
 app.use('/api/aviator', aviatorRouter);
 app.use('/api/admin/aviator', adminAviatorRouter);
+app.use('/api/affiliates', publicAffiliatesRouter);
+app.use('/api/affiliate-portal', affiliatePortalRouter);
 
 // Public Inbound Telegram Webhook aliases (accepts /api/telegram-webhook, /api/telegram/webhook, /telegram-webhook)
 app.post(['/api/telegram-webhook', '/api/telegram/webhook', '/telegram-webhook'], async (req, res) => {
@@ -453,6 +458,7 @@ if (process.env.NODE_ENV !== 'test') {
     telegramBotService.setWebhook().catch(err => {
       console.warn('⚠️ [TelegramBotService] Auto-sync webhook deferred:', err.message || err);
     });
+    registerAffiliateEventObserver();
   });
 }
 

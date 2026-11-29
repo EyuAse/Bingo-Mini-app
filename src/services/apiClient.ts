@@ -13,6 +13,32 @@ function getAuthHeader(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+function getAffiliateAuthHeader(): Record<string, string> {
+  const token = typeof window !== 'undefined'
+    ? localStorage.getItem('lomi_affiliate_token')
+    : null;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function handleAffiliateResponse<T>(res: Response): Promise<T> {
+  if (res.status === 401 && typeof window !== 'undefined') {
+    localStorage.removeItem('lomi_affiliate_token');
+    localStorage.removeItem('lomi_affiliate_user');
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}. Please ensure backend is running.`);
+    }
+    throw new Error('Connecting to server. Please retry in a moment.');
+  }
+  const data = await res.json();
+  if (!res.ok || data.success === false) {
+    throw new Error(data.error || `HTTP ${res.status}: Request failed`);
+  }
+  return data as T;
+}
+
 async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 401 && typeof window !== 'undefined') {
     localStorage.removeItem('lomi_admin_token');
@@ -1149,6 +1175,338 @@ export const apiClient = {
         });
         return handleResponse<{ success: boolean; game: 'bingo' | 'keno' | 'aviator'; kpis: any; rounds: any[]; pagination: any }>(res);
       }
+    },
+
+    affiliates: {
+      async getOverview() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/overview`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; overview: any }>(res);
+      },
+      async list(params?: { search?: string; status?: string; approval?: string }) {
+        const q = new URLSearchParams();
+        if (params?.search) q.set('search', params.search);
+        if (params?.status) q.set('status', params.status);
+        if (params?.approval) q.set('approval', params.approval);
+        const qs = q.toString() ? `?${q.toString()}` : '';
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates${qs}`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; affiliates: any[] }>(res);
+      },
+      async getDetails(id: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}`, { headers: { ...adminHeaders } });
+        return handleResponse<{
+          success: boolean;
+          affiliate: any;
+          players: any[];
+          transactions: any[];
+          commissions: any[];
+          withdrawals: any[];
+        }>(res);
+      },
+      async create(payload: {
+        fullName: string;
+        phone: string;
+        password?: string;
+        payoutMethod?: string;
+        payoutAccount?: string;
+        payoutAccountName?: string;
+        monthlyTargetOverride?: number | null;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; affiliate: any }>(res);
+      },
+      async update(id: string, payload: any) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; affiliate: any }>(res);
+      },
+      async setStatus(id: string, status: 'active' | 'inactive' | 'suspended', reason?: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ status, reason })
+        });
+        return handleResponse<{ success: boolean; affiliate: any }>(res);
+      },
+      async reviewRegistration(id: string, decision: 'approve' | 'reject', reason?: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}/approve-registration`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ decision, reason })
+        });
+        return handleResponse<{ success: boolean; affiliate: any }>(res);
+      },
+      async adjustWallet(id: string, payload: { mode: 'recharge' | 'credit' | 'debit'; amount: number; reason: string }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}/wallet-adjust`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; newBalance: number }>(res);
+      },
+      async impersonate(id: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}/impersonate`, {
+          method: 'POST',
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean; token: string; affiliate: any }>(res);
+      },
+      async resetPassword(id: string, newPassword: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ newPassword })
+        });
+        return handleResponse<{ success: boolean; affiliate: any }>(res);
+      },
+      async listLinks() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/links/list`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; links: any[] }>(res);
+      },
+      async createLink(payload: { label?: string; maxUses?: number | null; requiresApproval?: boolean }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; link: any }>(res);
+      },
+      async toggleLink(lid: string, isActive: boolean) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/links/${lid}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ isActive })
+        });
+        return handleResponse<{ success: boolean; link: any }>(res);
+      },
+      async getRules() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/rules`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; rules: any[] }>(res);
+      },
+      async updateRule(type: string, payload: any) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/rules/${type}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; rule: any }>(res);
+      },
+      async getPayoutSettings() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/payout-settings`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; settings: any; scheduleStatus?: any }>(res);
+      },
+      async updatePayoutSettings(payload: {
+        minWithdrawalAmount?: number;
+        payoutScheduleMode?: string;
+        payoutWindowDays?: number;
+        payoutDay?: number;
+        oneWithdrawalPerMonth?: boolean;
+      }) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/payout-settings`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify(payload)
+        });
+        return handleResponse<{ success: boolean; settings: any; scheduleStatus?: any }>(res);
+      },
+      async listCommissions(params?: {
+        status?: string;
+        type?: string;
+        affiliateId?: string;
+        from?: string;
+        to?: string;
+        search?: string;
+        page?: number;
+        limit?: number;
+      }) {
+        const q = new URLSearchParams();
+        if (params?.status) q.set('status', params.status);
+        if (params?.type) q.set('type', params.type);
+        if (params?.affiliateId) q.set('affiliateId', params.affiliateId);
+        if (params?.from) q.set('from', params.from);
+        if (params?.to) q.set('to', params.to);
+        if (params?.search) q.set('search', params.search);
+        if (params?.page) q.set('page', String(params.page));
+        if (params?.limit) q.set('limit', String(params.limit));
+        const qs = q.toString() ? `?${q.toString()}` : '';
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/commissions${qs}`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; commissions: any[]; totalCount: number; page: number; totalPages: number }>(res);
+      },
+      async getReports(params?: {
+        period?: 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom';
+        from?: string;
+        to?: string;
+        granularity?: 'daily' | 'weekly' | 'monthly';
+        affiliateId?: string;
+      }) {
+        const q = new URLSearchParams();
+        if (params?.period) q.set('period', params.period);
+        if (params?.from) q.set('from', params.from);
+        if (params?.to) q.set('to', params.to);
+        if (params?.granularity) q.set('granularity', params.granularity);
+        if (params?.affiliateId) q.set('affiliateId', params.affiliateId);
+        const qs = q.toString() ? `?${q.toString()}` : '';
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/reports${qs}`, { headers: { ...adminHeaders } });
+        return handleResponse<{
+          success: boolean;
+          range: { from: string; to: string; period: string; granularity: 'daily' | 'weekly' | 'monthly'; isAllTime: boolean };
+          kpis: {
+            totalCommissions: number;
+            approvedCommissions: number;
+            pendingCommissions: number;
+            pendingCount: number;
+            reversedCommissions: number;
+            generatedDeposits: number;
+            depositCount: number;
+            activeDepositors: number;
+            newPlayers: number;
+            paidWithdrawals: number;
+            approvedWithdrawals: number;
+            pendingWithdrawals: number;
+            rejectedWithdrawals: number;
+            withdrawalsCount: number;
+          };
+          trendBuckets: Array<{
+            bucketKey: string;
+            label: string;
+            subLabel: string;
+            deposits: number;
+            commissions: number;
+            withdrawals: number;
+            registrations: number;
+          }>;
+          typeBreakdown: Array<{
+            commissionType: string;
+            label: string;
+            count: number;
+            approvedAmt: number;
+            pendingAmt: number;
+            totalAmt: number;
+          }>;
+          leaderboard: Array<{
+            id: string;
+            affiliateCode: string;
+            fullName: string;
+            status: string;
+            walletBalance: number;
+            monthlyTarget: number;
+            newPlayers: number;
+            totalPlayers: number;
+            activePlayers: number;
+            deposits: number;
+            commissionsEarned: number;
+            pendingCommissions: number;
+          }>;
+          withdrawals: any[];
+        }>(res);
+      },
+      async bulkApproveCommissions(commissionType?: string, note?: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/commissions/bulk-approve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ commissionType, note })
+        });
+        return handleResponse<{ success: boolean; approvedCount: number; failedCount: number }>(res);
+      },
+      async approveCommission(cid: string, note?: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/commissions/${cid}/approve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ note })
+        });
+        return handleResponse<{ success: boolean }>(res);
+      },
+      async rejectCommission(cid: string, reason: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/commissions/${cid}/reject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ reason })
+        });
+        return handleResponse<{ success: boolean }>(res);
+      },
+      async reverseCommission(cid: string, reason: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/commissions/${cid}/reverse`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ reason })
+        });
+        return handleResponse<{ success: boolean }>(res);
+      },
+      async runPeriodicCommissions(periodMonth?: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/run-periodic`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ periodMonth })
+        });
+        return handleResponse<{ success: boolean; periodMonth: string; createdCount: number; totalAmount: number }>(res);
+      },
+      async listWithdrawals(status?: string) {
+        const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/withdrawals${qs}`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; withdrawals: any[] }>(res);
+      },
+      async approveWithdrawal(wid: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/withdrawals/${wid}/approve`, {
+          method: 'POST',
+          headers: { ...adminHeaders }
+        });
+        return handleResponse<{ success: boolean }>(res);
+      },
+      async markWithdrawalPaid(wid: string, paymentReference?: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/withdrawals/${wid}/mark-paid`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ paymentReference })
+        });
+        return handleResponse<{ success: boolean }>(res);
+      },
+      async rejectWithdrawal(wid: string, reason: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/withdrawals/${wid}/reject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ reason })
+        });
+        return handleResponse<{ success: boolean }>(res);
+      },
+      async getAuditLogs() {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/audit-logs`, { headers: { ...adminHeaders } });
+        return handleResponse<{ success: boolean; logs: any[] }>(res);
+      }
     }
   },
 
@@ -1289,6 +1647,156 @@ export const apiClient = {
     async getTopBets(metric: 'x' | 'win' | 'rounds' = 'x', period: 'day' | 'month' | 'year' = 'day') {
       const res = await fetch(`${API_BASE}/aviator/top-bets?metric=${encodeURIComponent(metric)}&period=${encodeURIComponent(period)}`);
       return handleResponse<{ success: boolean; rows: any[] }>(res);
+    }
+  },
+
+  affiliatesPublic: {
+    async validateInvite(token: string) {
+      const res = await fetch(`${API_BASE}/affiliates/invite/${encodeURIComponent(token)}`);
+      return handleAffiliateResponse<{
+        success: boolean;
+        invite: {
+          token: string;
+          label: string;
+          requiresApproval: boolean;
+          maxUses: number | null;
+          usesCount: number;
+          expiresAt: string | null;
+        };
+      }>(res);
+    },
+    async register(payload: {
+      inviteToken: string;
+      fullName: string;
+      phone: string;
+      password: string;
+      payoutMethod: string;
+      payoutAccount?: string;
+      payoutAccountName?: string;
+      applicationNotes?: string;
+    }) {
+      const res = await fetch(`${API_BASE}/affiliates/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      return handleAffiliateResponse<{
+        success: boolean;
+        requiresApproval: boolean;
+        affiliate: {
+          id: string;
+          affiliateCode: string;
+          fullName: string;
+          phone: string;
+          payoutMethod: string;
+          payoutAccount: string;
+          status: string;
+          approvalStatus: string;
+          createdAt: string;
+        };
+      }>(res);
+    },
+    async attributePlayer(affiliateCode: string) {
+      const res = await fetch(`${API_BASE}/affiliates/attribute-player`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ affiliateCode })
+      });
+      return handleResponse<{
+        success: boolean;
+        attributed: boolean;
+        alreadyAttributed?: boolean;
+        affiliateCode?: string;
+      }>(res);
+    }
+  },
+
+  affiliatePortal: {
+    async login(phone: string, password: string) {
+      const res = await fetch(`${API_BASE}/affiliate-portal/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, password })
+      });
+      return handleAffiliateResponse<{ success: boolean; token: string; affiliate: any }>(res);
+    },
+    async getOverview() {
+      const res = await fetch(`${API_BASE}/affiliate-portal/overview`, {
+        headers: { ...getAffiliateAuthHeader() }
+      });
+      return handleAffiliateResponse<{ success: boolean; overview: any }>(res);
+    },
+    async getPlayers(params?: { filter?: string; search?: string; page?: number; limit?: number }) {
+      const q = new URLSearchParams();
+      if (params?.filter) q.set('filter', params.filter);
+      if (params?.search) q.set('search', params.search);
+      if (params?.page) q.set('page', String(params.page));
+      if (params?.limit) q.set('limit', String(params.limit));
+      const qs = q.toString() ? `?${q.toString()}` : '';
+      const res = await fetch(`${API_BASE}/affiliate-portal/players${qs}`, {
+        headers: { ...getAffiliateAuthHeader() }
+      });
+      return handleAffiliateResponse<{ success: boolean; players: any[]; totalCount: number; page: number; totalPages: number }>(res);
+    },
+    async getPlayerDeposits(playerId: string) {
+      const res = await fetch(`${API_BASE}/affiliate-portal/players/${playerId}/deposits`, {
+        headers: { ...getAffiliateAuthHeader() }
+      });
+      return handleAffiliateResponse<{ success: boolean; player: any; deposits: any[] }>(res);
+    },
+    async getCommissions(params?: { type?: string; status?: string; from?: string; to?: string; page?: number; limit?: number }) {
+      const q = new URLSearchParams();
+      if (params?.type) q.set('type', params.type);
+      if (params?.status) q.set('status', params.status);
+      if (params?.from) q.set('from', params.from);
+      if (params?.to) q.set('to', params.to);
+      if (params?.page) q.set('page', String(params.page));
+      if (params?.limit) q.set('limit', String(params.limit));
+      const qs = q.toString() ? `?${q.toString()}` : '';
+      const res = await fetch(`${API_BASE}/affiliate-portal/commissions${qs}`, {
+        headers: { ...getAffiliateAuthHeader() }
+      });
+      return handleAffiliateResponse<{
+        success: boolean;
+        commissions: any[];
+        breakdown: any[];
+        totalCount: number;
+        page: number;
+        totalPages: number;
+      }>(res);
+    },
+    async getWallet() {
+      const res = await fetch(`${API_BASE}/affiliate-portal/wallet`, {
+        headers: { ...getAffiliateAuthHeader() }
+      });
+      return handleAffiliateResponse<{ success: boolean; wallet: any }>(res);
+    },
+    async requestWithdrawal(payload: { amount: number; payoutMethod?: string; payoutAccount?: string; payoutAccountName?: string }) {
+      const res = await fetch(`${API_BASE}/affiliate-portal/withdrawals`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAffiliateAuthHeader() },
+        body: JSON.stringify(payload)
+      });
+      return handleAffiliateResponse<{ success: boolean; withdrawal: any; walletBalance: number }>(res);
+    },
+    async updateProfile(payload: {
+      fullName?: string;
+      phone?: string;
+      payoutMethod?: string;
+      payoutAccount?: string;
+      payoutAccountName?: string;
+      currentPassword?: string;
+      newPassword?: string;
+    }) {
+      const res = await fetch(`${API_BASE}/affiliate-portal/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAffiliateAuthHeader() },
+        body: JSON.stringify(payload)
+      });
+      return handleAffiliateResponse<{ success: boolean; affiliate: any }>(res);
     }
   }
 };

@@ -1,0 +1,741 @@
+/**
+ * Enqu Luxury Affiliate Manager Desk Stylesheet
+ * Strictly scoped to .affiliate-enqu-root (Zero CSS bleed into existing desks)
+ */
+
+.affiliate-enqu-root {
+  background: #e8e6e9;
+  min-height: 100vh;
+  padding: 24px 28px 64px;
+  width: 100%;
+  font-family: Urbanist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #1b1b1b;
+  font-size: 15px;
+  box-sizing: border-box;
+}
+
+.affiliate-enqu-root * {
+  box-sizing: border-box;
+}
+
+.affiliate-enqu-root .aff-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-top h1 {
+  font-size: 29px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  margin: 0;
+  color: #1b1b1b;
+  flex: 1;
+}
+
+.affiliate-enqu-root .aff-pill-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-grid {
+  display: grid;
+  gap: 15px;
+  margin-bottom: 15px;
+}
+
+.affiliate-enqu-root .aff-g4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.affiliate-enqu-root .aff-g3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.affiliate-enqu-root .aff-g2 {
+  grid-template-columns: 1.65fr 1fr;
+}
+
+.affiliate-enqu-root .aff-g2-eq {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* Elevated Enqu Luxury Cards */
+.affiliate-enqu-root .aff-card {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 18px 20px;
+  min-width: 0;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.045);
+}
+
+.affiliate-enqu-root .aff-card.dark-hero {
+  background: linear-gradient(135deg, #1c1e1d 0%, #2a2d2b 58%, #181a19 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 26px rgba(20, 22, 21, 0.22);
+}
+
+.affiliate-enqu-root .aff-lab {
+  font-size: 13.5px;
+  color: #707070;
+  font-weight: 600;
+}
+
+.affiliate-enqu-root .aff-card.dark-hero .aff-lab {
+  color: #d4d4d8;
+}
+
+.affiliate-enqu-root .aff-val {
+  font-size: 25px;
+  font-weight: 800;
+  margin-top: 6px;
+  letter-spacing: -0.4px;
+}
+
+.affiliate-enqu-root .aff-sub {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: #707070;
+}
+
+.affiliate-enqu-root .aff-card.dark-hero .aff-sub {
+  color: #a1a1aa;
+}
+
+/* Luxury Dark Partner Pass (Right Inspector Card) */
+.affiliate-enqu-root .aff-partner-pass {
+  background: linear-gradient(135deg, #151a18 0%, #1f2b25 55%, #111513 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  margin-bottom: 14px;
+}
+
+.affiliate-enqu-root .aff-pass-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #86efac;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.affiliate-enqu-root .aff-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.affiliate-enqu-root .aff-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  transition: width 0.3s ease;
+}
+
+/* Six Luxury Commission Rule Cards */
+.affiliate-enqu-root .aff-rule-card {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 18px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.affiliate-enqu-root .aff-rule-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.07);
+}
+
+.affiliate-enqu-root .aff-rule-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.affiliate-enqu-root .aff-rule-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.affiliate-enqu-root .aff-rule-rate {
+  font-size: 26px;
+  font-weight: 800;
+  color: #1b1b1b;
+  letter-spacing: -0.5px;
+}
+
+.affiliate-enqu-root .aff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.affiliate-enqu-root .aff-chip.green {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.affiliate-enqu-root .aff-chip.amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.affiliate-enqu-root .aff-chip.red {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.affiliate-enqu-root .aff-chip.blue {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+/* Toggle Switch */
+.affiliate-enqu-root .aff-switch {
+  position: relative;
+  display: inline-block;
+  width: 42px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.affiliate-enqu-root .aff-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.affiliate-enqu-root .aff-switch-track {
+  position: absolute;
+  inset: 0;
+  background: #cbd5e1;
+  border-radius: 9999px;
+  transition: 0.2s;
+}
+
+.affiliate-enqu-root .aff-switch input:checked + .aff-switch-track {
+  background: #16a34a;
+}
+
+.affiliate-enqu-root .aff-switch-track::before {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 3px;
+  top: 3px;
+  background: #ffffff;
+  border-radius: 50%;
+  transition: 0.2s;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.affiliate-enqu-root .aff-switch input:checked + .aff-switch-track::before {
+  transform: translateX(18px);
+}
+
+/* Buttons & Tables */
+.affiliate-enqu-root .aff-btn-dark {
+  background: #1c1e1d;
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.affiliate-enqu-root .aff-btn-dark:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.affiliate-enqu-root .aff-btn-dark.aff-btn-cta {
+  padding: 9px 18px;
+  box-shadow: 0 6px 16px rgba(28, 30, 29, 0.16);
+  white-space: nowrap;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.affiliate-enqu-root .aff-btn-dark.aff-btn-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(28, 30, 29, 0.24);
+}
+
+.affiliate-enqu-root .aff-dir-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-dir-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-btn-ghost {
+  background: #ffffff;
+  color: #1b1b1b;
+  border: 1px solid #d9d9db;
+  border-radius: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.affiliate-enqu-root .aff-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid #d9d9db;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: #1b1b1b;
+  outline: none;
+}
+
+.affiliate-enqu-root .aff-input:focus {
+  border-color: #1c1e1d;
+}
+
+.affiliate-enqu-root .aff-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.affiliate-enqu-root table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.affiliate-enqu-root th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  color: #707070;
+  padding: 10px 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.affiliate-enqu-root td {
+  padding: 11px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.affiliate-enqu-root tr.aff-row-clickable:hover {
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.affiliate-enqu-root tr.aff-row-selected {
+  background: #f1f5f9;
+}
+
+/* Luxury Modal */
+.affiliate-enqu-root .aff-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.affiliate-enqu-root .aff-modal {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 22px 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.affiliate-enqu-root .aff-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.affiliate-enqu-root .aff-modal-head h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.affiliate-enqu-root .aff-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.affiliate-enqu-root .aff-field label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #475569;
+}
+
+/* ============================================================================
+   MODERN REPORTS & ANALYTICS STYLES (Strictly scoped to .affiliate-enqu-root)
+   ============================================================================ */
+
+.affiliate-enqu-root .aff-report-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-bottom: 15px;
+}
+
+.affiliate-enqu-root .aff-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-seg-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.affiliate-enqu-root .aff-seg-btn:hover {
+  color: #1b1b1b;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.affiliate-enqu-root .aff-seg-btn.active {
+  background: #1c1e1d;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(28, 30, 29, 0.18);
+}
+
+.affiliate-enqu-root .aff-date-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-date-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.affiliate-enqu-root .aff-date-input {
+  width: 140px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid #d9d9db;
+  background: #f8fafc;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1b1b1b;
+  outline: none;
+}
+
+.affiliate-enqu-root .aff-date-input:focus {
+  border-color: #1c1e1d;
+  background: #ffffff;
+}
+
+/* Clean Dashboard-Matched Revenue Bar Chart & Conic Donut */
+.affiliate-enqu-root .aff-clean-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-clean-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.affiliate-enqu-root .aff-clean-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  height: 190px;
+  padding: 6px 6px 0 46px;
+  position: relative;
+  min-width: 100%;
+}
+
+.affiliate-enqu-root .aff-clean-yl {
+  position: absolute;
+  left: 0;
+  font-size: 12.5px;
+  color: #707070;
+  width: 38px;
+  text-align: right;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.affiliate-enqu-root .aff-clean-bar {
+  flex: 1;
+  min-width: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 6px;
+  font-size: 13px;
+  color: #707070;
+  font-weight: 500;
+}
+
+.affiliate-enqu-root .aff-clean-bar i {
+  width: 100%;
+  max-width: 43px;
+  border-radius: 9px;
+  background: repeating-linear-gradient(115deg, #1c1e1d 0 14px, #262a28 14px 28px);
+  display: block;
+  transition: height 0.25s ease, opacity 0.15s ease;
+}
+
+.affiliate-enqu-root .aff-clean-bar.is-dep i {
+  background: repeating-linear-gradient(115deg, #065f46 0 14px, #047857 14px 28px);
+}
+
+.affiliate-enqu-root .aff-clean-bar:hover i {
+  opacity: 0.88;
+}
+
+.affiliate-enqu-root .aff-clean-bar.h i {
+  background: #a1a1aa;
+}
+
+.affiliate-enqu-root .aff-clean-bar.h {
+  color: #1b1b1b;
+  font-weight: 700;
+}
+
+/* Dashboard-Matched Conic-Gradient Donut Card */
+.affiliate-enqu-root .aff-donut-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 4px 0 14px;
+}
+
+.affiliate-enqu-root .aff-donut {
+  width: 146px;
+  height: 146px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s ease;
+}
+
+.affiliate-enqu-root .aff-donut-inner {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.affiliate-enqu-root .aff-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.affiliate-enqu-root .aff-donut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  transition: background 0.15s ease;
+  cursor: default;
+}
+
+.affiliate-enqu-root .aff-donut-row:hover,
+.affiliate-enqu-root .aff-donut-row.active {
+  background: #f8fafc;
+}
+
+.affiliate-enqu-root .aff-donut-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: #1b1b1b;
+}
+
+/* Report Subtabs & Pagination */
+.affiliate-enqu-root .aff-subtabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-subtab-btn {
+  padding: 9px 16px;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+}
+
+.affiliate-enqu-root .aff-subtab-btn.active {
+  background: #1c1e1d;
+  color: #ffffff;
+  border-color: #1c1e1d;
+  box-shadow: 0 4px 12px rgba(28, 30, 29, 0.16);
+}
+
+.affiliate-enqu-root .aff-subtab-count {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: rgba(100, 116, 139, 0.14);
+}
+
+.affiliate-enqu-root .aff-subtab-btn.active .aff-subtab-count {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.affiliate-enqu-root .aff-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 12.5px;
+  color: #64748b;
+  flex-wrap: wrap;
+}
+
+.affiliate-enqu-root .aff-mini-progress {
+  width: 110px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.affiliate-enqu-root .aff-mini-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+
+@media (max-width: 1120px) {
+  .affiliate-enqu-root .aff-g4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .affiliate-enqu-root .aff-g3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .affiliate-enqu-root .aff-g2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .affiliate-enqu-root {
+    padding: 16px 14px 48px;
+  }
+  .affiliate-enqu-root .aff-g4,
+  .affiliate-enqu-root .aff-g3,
+  .affiliate-enqu-root .aff-g2-eq {
+    grid-template-columns: 1fr;
+  }
+}

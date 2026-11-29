@@ -17,8 +17,10 @@ import { BonusRewardsDesk } from '../components/admin/BonusRewardsDesk.tsx';
 import { BonusDropDesk } from '../components/admin/BonusDropDesk.tsx';
 import { BonusGrantDesk } from '../components/admin/BonusGrantDesk.tsx';
 import { AllGamesHistoryDesk } from '../components/admin/AllGamesHistoryDesk.tsx';
+import { AffiliateManagerDesk } from '../components/admin/AffiliateManagerDesk.tsx';
 import '../styles/admin-enqu.css';
 import '../styles/admin-official-accounts.css';
+import '../styles/admin-affiliates.css';
 
 const TAB_TITLES: Record<AdminTab, string> = {
   overview: '📊 Dashboard',
@@ -37,6 +39,10 @@ const TAB_TITLES: Record<AdminTab, string> = {
   'keno-ledger': '🎟️ Keno Rounds & Tickets',
   'aviator-dashboard': '✈️ Aviator Dashboard',
   'aviator-ledger': '🚀 Aviator Rounds & Bets',
+  'affiliates-dir': '💼 Affiliate Manager',
+  'affiliates-wallets': '💳 Affiliate Wallets',
+  'affiliates-rules': '⚡ Commission Setup',
+  'affiliates-reports': '📊 Affiliate Reports',
   'telegram-bot': '📢 Telegram Bot & Ads'
 };
 
@@ -113,6 +119,18 @@ export const AdminPage: React.FC = () => {
           )}
           {activeTab === 'aviator-ledger' && (
             <AviatorAdminDesk view="ledger" onNavigateView={setActiveTab} />
+          )}
+          {activeTab === 'affiliates-dir' && (
+            <AffiliateManagerDesk view="directory" onNavigateView={setActiveTab} />
+          )}
+          {activeTab === 'affiliates-wallets' && (
+            <AffiliateManagerDesk view="wallets" onNavigateView={setActiveTab} />
+          )}
+          {activeTab === 'affiliates-rules' && (
+            <AffiliateManagerDesk view="rules" onNavigateView={setActiveTab} />
+          )}
+          {activeTab === 'affiliates-reports' && (
+            <AffiliateManagerDesk view="reports" onNavigateView={setActiveTab} />
           )}
           {activeTab === 'cartelas' && <CartelasDesk />}
           {activeTab === 'telegram-bot' && <TelegramBotDesk />}

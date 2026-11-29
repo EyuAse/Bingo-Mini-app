@@ -1,4 +1,5 @@
 import { query } from '../db.ts';
+import { recordPendingTelegramAffiliate } from './affiliateEventObserver.ts';
 
 export interface BotConfig {
   token: string;
@@ -1388,9 +1389,14 @@ export class TelegramBotService {
         return true;
       }
 
-      const parts = text.split(' ');
+      const parts = text.split(/\s+/);
       const startParam = parts.length > 1 ? parts[1].trim() : '';
       const playAppUrl = this.getVersionedWebAppUrl(webAppUrl, startParam);
+
+      // ── AFFILIATE REFERRAL TRACE ON /START (Strictly new/unregistered users only) ──
+      if (msg.from?.id && /^aff[_-]?/i.test(startParam)) {
+        await recordPendingTelegramAffiliate(msg.from.id, startParam);
+      }
 
       let welcomeText =
         `👋 <b>እንኳን ወደ ሎሚ ቢንጎ በደህና መጡ!</b> 🍋🎯

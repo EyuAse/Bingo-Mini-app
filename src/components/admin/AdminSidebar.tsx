@@ -18,6 +18,10 @@ export type AdminTab =
   | 'keno-ledger'
   | 'aviator-dashboard'
   | 'aviator-ledger'
+  | 'affiliates-dir'
+  | 'affiliates-wallets'
+  | 'affiliates-rules'
+  | 'affiliates-reports'
   | 'cartelas'
   | 'telegram-bot';
 
@@ -55,6 +59,7 @@ const IC = {
   room: 'M3 5h18v14H3zM3 10h18M9 5v14',
   tg: 'M21 4L3 11l6 2 2 6 3-4 4 3z',
   jp: 'M12 3l3 6 6 1-4.5 4.5L18 21l-6-3-6 3 1.5-6.5L3 10l6-1z',
+  aff: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 7a4 4 0 100 8 4 4 0 000-8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75',
   gift: 'M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 110-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 100-5C13 2 12 7 12 7z',
   out: 'M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9',
   chevron: 'M6 9l6 6 6-6'
@@ -174,6 +179,17 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       ]
     },
     {
+      id: 'affiliate-manager',
+      label: 'Affiliate Manager',
+      iconPath: IC.aff,
+      subItems: [
+        { id: 'affiliates-dir', label: 'Affiliates', statusTag: 'Live' },
+        { id: 'affiliates-wallets', label: 'Wallets & Payouts', statusTag: 'Month' },
+        { id: 'affiliates-rules', label: 'Commission Setup', statusTag: '15% Rule' },
+        { id: 'affiliates-reports', label: 'Reports & Ledger', statusTag: 'Audit' }
+      ]
+    },
+    {
       id: 'telegram',
       label: 'Telegram Bot & Ads',
       iconPath: IC.tg,
@@ -199,7 +215,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       'aviator-game': true,
       bot: true,
       transaction: true,
-      bonus: true
+      bonus: true,
+      'affiliate-manager': true
     };
     const activeGroupId = getGroupForTab(activeTab);
     if (activeGroupId && activeGroupId !== 'dashboard' && activeGroupId !== 'telegram') {
