@@ -10,9 +10,11 @@ import {
 } from '../game/ethiopianBotRoster.ts';
 import { exportDatabaseBackup } from '../scripts/backup_database.ts';
 import { adminKenoRouter } from './admin_keno.ts';
+import { adminAffiliatesRouter } from './admin_affiliates.ts';
 
 const router = Router();
 router.use('/keno', adminKenoRouter);
+router.use('/affiliates', adminAffiliatesRouter);
 
 /**
  * Get All Real Users from Neon DB

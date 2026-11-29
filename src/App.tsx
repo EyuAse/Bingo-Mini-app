@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from './context/AppContext.tsx';
 import { useAuth } from './context/AuthContext.tsx';
 import { useAdmin } from './context/AdminContext.tsx';
@@ -75,6 +75,14 @@ const AdminPage = lazyWithRetry(
   () => import('./pages/AdminPage.tsx').then(m => ({ default: m.AdminPage })),
   'admin'
 );
+const AffiliateRegisterPage = lazyWithRetry(
+  () => import('./pages/AffiliateRegisterPage.tsx').then(m => ({ default: m.AffiliateRegisterPage })),
+  'affiliate_register'
+);
+const AffiliatePortalPage = lazyWithRetry(
+  () => import('./pages/AffiliatePortalPage.tsx').then(m => ({ default: m.AffiliatePortalPage })),
+  'affiliate_portal'
+);
 import { AppSplashScreen } from './components/common/AppSplashScreen.tsx';
 
 export const App: React.FC = () => {
@@ -138,6 +146,72 @@ export const App: React.FC = () => {
       });
     }
   }, [isFirstTimeTelegramUser, user, addUser, registerBonus]);
+
+  // Standalone Affiliate Referral Capture & Signup-Only Attribution (Zero Auth Edits)
+  const sawUnauthenticatedRef = useRef<boolean>(false);
+  const visitedLoginPageRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      sawUnauthenticatedRef.current = true;
+    }
+    if (currentPage === 'login') {
+      visitedLoginPageRef.current = true;
+    } else if (currentPage === 'signup') {
+      visitedLoginPageRef.current = false;
+    }
+  }, [isLoading, isAuthenticated, currentPage]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawParam = (telegramService.getStartParam() || '').trim();
+    if (/^(aff[_-]?|AFF-)/i.test(rawParam)) {
+      sessionStorage.setItem('lomi_aff_ref', rawParam);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || !user?.id) return;
+    const pendingAff = typeof window !== 'undefined' ? sessionStorage.getItem('lomi_aff_ref') : null;
+    if (!pendingAff) return;
+
+    sessionStorage.removeItem('lomi_aff_ref');
+
+    // Never attribute existing sessions (already signed in on arrival) or existing-account Login flows
+    if (visitedLoginPageRef.current || (!sawUnauthenticatedRef.current && !isFirstTimeTelegramUser)) {
+      return;
+    }
+
+    apiClient.affiliatesPublic.attributePlayer(pendingAff).catch(() => {});
+  }, [isLoading, isAuthenticated, user?.id, isFirstTimeTelegramUser]);
+
+  // If on Public Affiliate Registration Portal, render full-screen bypassing 480px app-container
+  if (currentPage === 'affiliate-register') {
+    return (
+      <div className="admin-fullscreen-root">
+        <ErrorBoundary componentName="AffiliateRegisterPage" onBackToLobby={() => switchPage('games')}>
+          <React.Suspense fallback={null}>
+            <AffiliateRegisterPage />
+          </React.Suspense>
+        </ErrorBoundary>
+        <Toast />
+      </div>
+    );
+  }
+
+  // If on Affiliate Partner Portal, render full-screen bypassing 480px app-container
+  if (currentPage === 'affiliate-portal') {
+    return (
+      <div className="admin-fullscreen-root">
+        <ErrorBoundary componentName="AffiliatePortalPage" onBackToLobby={() => switchPage('games')}>
+          <React.Suspense fallback={null}>
+            <AffiliatePortalPage />
+          </React.Suspense>
+        </ErrorBoundary>
+        <Toast />
+      </div>
+    );
+  }
 
   // If on Admin portal route, render full-screen bypassing 480px app-container
   if (currentPage === 'admin') {

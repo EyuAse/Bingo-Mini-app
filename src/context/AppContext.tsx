@@ -17,7 +17,9 @@ export type PageId =
   | 'account-info'
   | 'help'
   | 'about'
-  | 'admin';
+  | 'admin'
+  | 'affiliate-register'
+  | 'affiliate-portal';
 
 interface AppContextType {
   currentPage: PageId;
@@ -31,9 +33,15 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [currentPage, setCurrentPage] = useState<PageId>(() => {
     if (typeof window !== 'undefined') {
-      const hash = window.location.hash;
-      const path = window.location.pathname;
-      if (hash.includes('lomibingo-Admin-vBingo') || path.includes('lomibingo-Admin-vBingo') || hash.includes('admin')) {
+      const hash = (window.location.hash || '').toLowerCase();
+      const path = (window.location.pathname || '').toLowerCase();
+      if (hash.startsWith('#/affiliate-portal') || path.startsWith('/affiliate-portal')) {
+        return 'affiliate-portal';
+      }
+      if (hash.startsWith('#/affiliate-register') || path.startsWith('/affiliate-register')) {
+        return 'affiliate-register';
+      }
+      if (hash.includes('lomibingo-admin-vbingo') || path.includes('lomibingo-admin-vbingo') || hash.includes('admin')) {
         return 'admin';
       }
     }
@@ -45,9 +53,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // URL Hash routing listener for private route
   React.useEffect(() => {
     const handleHashChange = () => {
-      const hash = window.location.hash;
-      const path = window.location.pathname;
-      if (hash.includes('lomibingo-Admin-vBingo') || path.includes('lomibingo-Admin-vBingo') || hash.includes('admin')) {
+      const hash = (window.location.hash || '').toLowerCase();
+      const path = (window.location.pathname || '').toLowerCase();
+      if (hash.startsWith('#tgwebappdata')) return;
+      if (hash.startsWith('#/affiliate-portal') || path.startsWith('/affiliate-portal')) {
+        setCurrentPage('affiliate-portal');
+      } else if (hash.startsWith('#/affiliate-register') || path.startsWith('/affiliate-register')) {
+        setCurrentPage('affiliate-register');
+      } else if (hash.includes('lomibingo-admin-vbingo') || path.includes('lomibingo-admin-vbingo') || hash.includes('admin')) {
         setCurrentPage('admin');
       }
     };
