@@ -45,29 +45,64 @@ export async function logAffiliateAudit(
 }
 
 /**
- * Checks whether the current date falls within the Admin-configured withdrawal schedule.
+ * Checks whether the current Ethiopia EAT (UTC+3) date falls within the Admin-configured withdrawal schedule.
  */
 export function isWithinWithdrawalSchedule(
-  settings: { payout_schedule_mode: string; payout_window_days: number },
+  settings: {
+    payout_schedule_mode: string;
+    payout_window_days?: number;
+    payout_day?: number;
+    one_withdrawal_per_month?: boolean;
+  },
   now: Date = new Date()
-): { allowed: boolean; nextWindowLabel: string } {
+): { allowed: boolean; nextWindowLabel: string; activeRuleSummary: string; eatMonthKey: string } {
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const eat = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+  const eatYear = eat.getUTCFullYear();
+  const eatMonth = eat.getUTCMonth();
+  const eatDay = eat.getUTCDate();
+  const eatMonthKey = `${eatYear}-${String(eatMonth + 1).padStart(2, '0')}`;
+  const daysInThisMonth = new Date(Date.UTC(eatYear, eatMonth + 1, 0)).getUTCDate();
+  const monthName = MONTHS[eatMonth] || '';
+
   if (settings.payout_schedule_mode === 'anytime') {
-    return { allowed: true, nextWindowLabel: 'Open Anytime' };
+    return {
+      allowed: true,
+      nextWindowLabel: 'Open Anytime',
+      activeRuleSummary: 'Open anytime (EAT)',
+      eatMonthKey
+    };
+  }
+
+  if (settings.payout_schedule_mode === 'monthly_day') {
+    const rawDay = Math.max(1, Math.min(31, Number(settings.payout_day || 30)));
+    const effectiveDay = Math.min(rawDay, daysInThisMonth);
+    const allowed = eatDay === effectiveDay;
+    let nextWindowLabel = `${monthName} ${effectiveDay}`;
+    if (eatDay > effectiveDay) {
+      const nextMonthIdx = (eatMonth + 1) % 12;
+      const nextYear = eatMonth === 11 ? eatYear + 1 : eatYear;
+      const daysInNext = new Date(Date.UTC(nextYear, nextMonthIdx + 1, 0)).getUTCDate();
+      const nextEffDay = Math.min(rawDay, daysInNext);
+      nextWindowLabel = `${MONTHS[nextMonthIdx]} ${nextEffDay}`;
+    }
+    return {
+      allowed,
+      nextWindowLabel,
+      activeRuleSummary: `Monthly on day ${rawDay} (EAT)`,
+      eatMonthKey
+    };
   }
 
   const windowDays = Math.max(1, Math.min(15, Number(settings.payout_window_days || 3)));
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstOpenDay = Math.max(1, daysInMonth - windowDays + 1);
-  const currentDay = now.getDate();
-
-  const monthName = now.toLocaleString('en-US', { month: 'short' });
-  const label = `${monthName} ${firstOpenDay}–${daysInMonth}`;
+  const firstOpenDay = Math.max(1, daysInThisMonth - windowDays + 1);
+  const label = windowDays === 1 ? `${monthName} ${daysInThisMonth}` : `${monthName} ${firstOpenDay}–${daysInThisMonth}`;
 
   return {
-    allowed: currentDay >= firstOpenDay,
-    nextWindowLabel: label
+    allowed: eatDay >= firstOpenDay,
+    nextWindowLabel: label,
+    activeRuleSummary: windowDays === 1 ? 'Last day of month (EAT)' : `Last ${windowDays} days of month (EAT)`,
+    eatMonthKey
   };
 }
 

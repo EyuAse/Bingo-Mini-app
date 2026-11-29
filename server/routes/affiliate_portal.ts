@@ -212,7 +212,9 @@ affiliatePortalRouter.get('/overview', requireAffiliate, async (req: AffiliateAu
     const settings = payoutRes.rows[0] || {
       min_withdrawal_amount: 100,
       payout_schedule_mode: 'end_of_month',
-      payout_window_days: 3
+      payout_window_days: 3,
+      payout_day: 30,
+      one_withdrawal_per_month: true
     };
     const scheduleStatus = isWithinWithdrawalSchedule(settings);
 
@@ -243,7 +245,9 @@ affiliatePortalRouter.get('/overview', requireAffiliate, async (req: AffiliateAu
         payoutSettings: {
           minWithdrawalAmount: parseFloat(settings.min_withdrawal_amount || '100'),
           payoutScheduleMode: settings.payout_schedule_mode || 'end_of_month',
-          payoutWindowDays: parseInt(settings.payout_window_days || '3', 10)
+          payoutWindowDays: parseInt(settings.payout_window_days || '3', 10),
+          payoutDay: parseInt(settings.payout_day || '30', 10),
+          oneWithdrawalPerMonth: settings.one_withdrawal_per_month !== false
         },
         scheduleStatus,
         activeRules: activeRulesRes.rows,
@@ -517,9 +521,27 @@ affiliatePortalRouter.get('/wallet', requireAffiliate, async (req: AffiliateAuth
     const settings = payoutRes.rows[0] || {
       min_withdrawal_amount: 100,
       payout_schedule_mode: 'end_of_month',
-      payout_window_days: 3
+      payout_window_days: 3,
+      payout_day: 30,
+      one_withdrawal_per_month: true
     };
     const scheduleStatus = isWithinWithdrawalSchedule(settings);
+
+    const openWdRes = await query(
+      `SELECT COUNT(*) FILTER (WHERE status IN ('pending', 'approved')) AS open_cnt,
+              COUNT(*) FILTER (
+                WHERE status <> 'rejected'
+                  AND TO_CHAR((created_at AT TIME ZONE 'Africa/Addis_Ababa')::date, 'YYYY-MM') = $2
+              ) AS month_cnt
+       FROM affiliate_withdrawal_requests
+       WHERE affiliate_id = $1`,
+      [aff.id, scheduleStatus.eatMonthKey]
+    );
+    const hasOpenWithdrawal = parseInt(openWdRes.rows[0]?.open_cnt || '0', 10) > 0;
+    const usedMonthlyWithdrawal =
+      settings.payout_schedule_mode !== 'anytime' &&
+      settings.one_withdrawal_per_month !== false &&
+      parseInt(openWdRes.rows[0]?.month_cnt || '0', 10) > 0;
 
     return res.json({
       success: true,
@@ -534,9 +556,13 @@ affiliatePortalRouter.get('/wallet', requireAffiliate, async (req: AffiliateAuth
         payoutSettings: {
           minWithdrawalAmount: parseFloat(settings.min_withdrawal_amount || '100'),
           payoutScheduleMode: settings.payout_schedule_mode || 'end_of_month',
-          payoutWindowDays: parseInt(settings.payout_window_days || '3', 10)
+          payoutWindowDays: parseInt(settings.payout_window_days || '3', 10),
+          payoutDay: parseInt(settings.payout_day || '30', 10),
+          oneWithdrawalPerMonth: settings.one_withdrawal_per_month !== false
         },
         scheduleStatus,
+        hasOpenWithdrawal,
+        usedMonthlyWithdrawal,
         transactions: txRes.rows,
         withdrawals: wdRes.rows
       }
@@ -558,29 +584,24 @@ affiliatePortalRouter.post('/withdrawals', requireAffiliate, async (req: Affilia
     }
 
     const amount = Number(Number(req.body?.amount || 0).toFixed(2));
-    const payoutMethod = String(req.body?.payoutMethod || aff.payout_method || 'Telebirr').trim();
-    const payoutAccount = String(req.body?.payoutAccount || aff.payout_account || aff.phone || '').trim();
-    const payoutAccountName = String(req.body?.payoutAccountName || aff.payout_account_name || aff.full_name || '').trim();
-
     if (!Number.isFinite(amount) || amount <= 0) {
       return res.status(400).json({ success: false, error: 'Please enter a valid withdrawal amount.' });
-    }
-    if (!payoutAccount) {
-      return res.status(400).json({ success: false, error: 'Payout account / phone number is required.' });
     }
 
     const payoutRes = await query(`SELECT * FROM affiliate_payout_settings WHERE id = 1`);
     const settings = payoutRes.rows[0] || {
       min_withdrawal_amount: 100,
       payout_schedule_mode: 'end_of_month',
-      payout_window_days: 3
+      payout_window_days: 3,
+      payout_day: 30,
+      one_withdrawal_per_month: true
     };
 
     const scheduleStatus = isWithinWithdrawalSchedule(settings);
     if (!scheduleStatus.allowed) {
       return res.status(400).json({
         success: false,
-        error: `Monthly withdrawal window is currently closed. Next open payout window: ${scheduleStatus.nextWindowLabel}.`
+        error: `Withdrawal window is currently closed (${scheduleStatus.activeRuleSummary}). Next open payout window: ${scheduleStatus.nextWindowLabel}.`
       });
     }
 
@@ -594,12 +615,41 @@ affiliatePortalRouter.post('/withdrawals', requireAffiliate, async (req: Affilia
 
     const result = await withTransaction(async (client) => {
       const lockRes = await client.query(
-        `SELECT id, wallet_balance, status, approval_status FROM affiliates WHERE id = $1 FOR UPDATE`,
+        `SELECT id, wallet_balance, status, approval_status, payout_method, payout_account, payout_account_name, full_name, phone
+         FROM affiliates WHERE id = $1 FOR UPDATE`,
         [aff.id]
       );
       const locked = lockRes.rows[0];
       if (!locked || locked.status !== 'active' || locked.approval_status !== 'approved') {
         throw new Error('Affiliate account is not eligible for withdrawal');
+      }
+
+      const openCheck = await client.query(
+        `SELECT COUNT(*) FILTER (WHERE status IN ('pending', 'approved')) AS open_cnt,
+                COUNT(*) FILTER (
+                  WHERE status <> 'rejected'
+                    AND TO_CHAR((created_at AT TIME ZONE 'Africa/Addis_Ababa')::date, 'YYYY-MM') = $2
+                ) AS month_cnt
+         FROM affiliate_withdrawal_requests
+         WHERE affiliate_id = $1`,
+        [aff.id, scheduleStatus.eatMonthKey]
+      );
+      if (parseInt(openCheck.rows[0]?.open_cnt || '0', 10) > 0) {
+        throw new Error('You already have an active withdrawal request awaiting processing.');
+      }
+      if (
+        settings.payout_schedule_mode !== 'anytime' &&
+        settings.one_withdrawal_per_month !== false &&
+        parseInt(openCheck.rows[0]?.month_cnt || '0', 10) > 0
+      ) {
+        throw new Error('Monthly withdrawal limit reached (1 request per month).');
+      }
+
+      const payoutMethod = String(locked.payout_method || 'Telebirr').trim();
+      const payoutAccount = String(locked.payout_account || locked.phone || '').trim();
+      const payoutAccountName = String(locked.payout_account_name || locked.full_name || '').trim();
+      if (!payoutAccount) {
+        throw new Error('No payout account configured on your profile. Contact Admin.');
       }
 
       const currentBal = parseFloat(locked.wallet_balance || '0');

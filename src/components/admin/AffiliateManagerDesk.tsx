@@ -79,6 +79,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
   const [selectedDetail, setSelectedDetail] = useState<any>(null);
   const [rules, setRules] = useState<any[]>([]);
   const [payoutSettings, setPayoutSettings] = useState<any>(null);
+  const [payoutScheduleStatus, setPayoutScheduleStatus] = useState<any>(null);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [commissions, setCommissions] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -131,9 +132,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
   const [ruleForm, setRuleForm] = useState({
     calcMode: 'percent',
     rateOrAmount: '0',
-    minQualifyingDeposit: '0',
-    minMonthlyPlayers: '0',
-    activeWindowDays: '14',
     autoApprove: false,
     isActive: true,
     description: ''
@@ -142,7 +140,9 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
   const [payoutForm, setPayoutForm] = useState({
     minWithdrawalAmount: '100',
     payoutScheduleMode: 'end_of_month',
-    payoutWindowDays: '3'
+    payoutWindowDays: '3',
+    payoutDay: '30',
+    oneWithdrawalPerMonth: true
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -180,10 +180,13 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
         if (rRes?.success) setRules(rRes.rules || []);
         if (pRes?.success && pRes.settings) {
           setPayoutSettings(pRes.settings);
+          setPayoutScheduleStatus(pRes.scheduleStatus || null);
           setPayoutForm({
             minWithdrawalAmount: String(pRes.settings.min_withdrawal_amount ?? 100),
             payoutScheduleMode: pRes.settings.payout_schedule_mode || 'end_of_month',
-            payoutWindowDays: String(pRes.settings.payout_window_days ?? 3)
+            payoutWindowDays: String(pRes.settings.payout_window_days ?? 3),
+            payoutDay: String(pRes.settings.payout_day ?? 30),
+            oneWithdrawalPerMonth: pRes.settings.one_withdrawal_per_month !== false
           });
         }
         if (aRes?.success) setAuditLogs(aRes.logs || []);
@@ -397,9 +400,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
     setRuleForm({
       calcMode: r.calc_mode || 'percent',
       rateOrAmount: String(r.rate_or_amount ?? 0),
-      minQualifyingDeposit: String(r.min_qualifying_deposit ?? 0),
-      minMonthlyPlayers: String(r.min_monthly_players ?? 0),
-      activeWindowDays: String(r.active_window_days ?? 14),
       autoApprove: Boolean(r.auto_approve),
       isActive: Boolean(r.is_active),
       description: r.description || ''
@@ -414,9 +414,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
       await apiClient.admin.affiliates.updateRule(editingRule.commission_type, {
         calcMode: ruleForm.calcMode,
         rateOrAmount: Number(ruleForm.rateOrAmount),
-        minQualifyingDeposit: Number(ruleForm.minQualifyingDeposit),
-        minMonthlyPlayers: Number(ruleForm.minMonthlyPlayers),
-        activeWindowDays: Number(ruleForm.activeWindowDays),
         autoApprove: ruleForm.autoApprove,
         isActive: ruleForm.isActive,
         description: ruleForm.description
@@ -445,12 +442,16 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
     e.preventDefault();
     try {
       setIsSubmitting(true);
-      await apiClient.admin.affiliates.updatePayoutSettings({
+      const res = await apiClient.admin.affiliates.updatePayoutSettings({
         minWithdrawalAmount: Number(payoutForm.minWithdrawalAmount),
         payoutScheduleMode: payoutForm.payoutScheduleMode,
-        payoutWindowDays: Number(payoutForm.payoutWindowDays)
+        payoutWindowDays: Number(payoutForm.payoutWindowDays),
+        payoutDay: Number(payoutForm.payoutDay),
+        oneWithdrawalPerMonth: payoutForm.oneWithdrawalPerMonth
       });
-      showToast('✅ Affiliate payout schedule updated');
+      if (res?.settings) setPayoutSettings(res.settings);
+      if (res?.scheduleStatus) setPayoutScheduleStatus(res.scheduleStatus);
+      showToast('✅ Affiliate payout schedule updated (EAT UTC+3)');
       loadData();
     } catch (err: any) {
       showToast(`❌ ${err?.message || 'Failed to update payout settings'}`);
@@ -995,9 +996,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid #f1f5f9' }}>
                     <span style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                      {Number(r.min_qualifying_deposit) > 0
-                        ? `Min Deposit >= ETB ${fmtETB(r.min_qualifying_deposit)}`
-                        : 'Applies to every deposit · Lifetime'}
+                      Applies to every deposit · Lifetime
                     </span>
                     <button type="button" className="aff-btn-ghost" onClick={() => openEditRule(r)}>
                       Configure
@@ -1015,7 +1014,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                 </div>
                 <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13.5px', color: '#334155', lineHeight: 1.7 }}>
                   <li><b>Every Deposit, Lifetime:</b> Affiliates earn <b>{activeSetupRules[0]?.rate_or_amount ? `${parseFloat(activeSetupRules[0].rate_or_amount)}%` : '15%'}</b> on every approved deposit made by their referred players (1st and all repeat deposits).</li>
-                  <li><b>Zero Minimum Deposit:</b> Every approved player deposit qualifies unless Admin sets a minimum threshold.</li>
+                  <li><b>No Threshold Limits:</b> Every approved player deposit qualifies automatically with zero minimum deposit or target lock.</li>
                   <li><b>Admin-Only Onboarding:</b> Affiliate accounts and portal passwords are created and managed exclusively by Super Admin.</li>
                 </ul>
               </div>
@@ -1028,11 +1027,18 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
           <div className="aff-grid aff-g2-eq">
             {/* Payout Schedule Settings */}
             <form className="aff-card" onSubmit={handleSavePayoutSettings}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Payout Schedule Setup</h3>
-                  <div className="aff-lab">Controls when affiliates can withdraw approved wallet balance</div>
+                  <div className="aff-lab">Controls when affiliates can withdraw approved wallet balance (Ethiopia EAT UTC+3)</div>
                 </div>
+                {payoutScheduleStatus && (
+                  <span className={`aff-chip ${payoutScheduleStatus.allowed ? 'green' : 'amber'}`}>
+                    {payoutScheduleStatus.allowed
+                      ? 'OPEN NOW (EAT)'
+                      : `CLOSED · Opens ${payoutScheduleStatus.nextWindowLabel}`}
+                  </span>
+                )}
               </div>
 
               <div className="aff-grid aff-g3" style={{ marginBottom: '12px' }}>
@@ -1054,26 +1060,72 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                     onChange={e => setPayoutForm(p => ({ ...p, payoutScheduleMode: e.target.value }))}
                   >
                     <option value="end_of_month">End of Month Only</option>
+                    <option value="monthly_day">Specific Day of Month</option>
                     <option value="anytime">Anytime</option>
                   </select>
                 </div>
-                <div className="aff-field" style={{ marginBottom: 0 }}>
-                  <label>Month-End Window (Days)</label>
-                  <input
-                    type="number"
-                    className="aff-input"
-                    min="1"
-                    max="15"
-                    value={payoutForm.payoutWindowDays}
-                    onChange={e => setPayoutForm(p => ({ ...p, payoutWindowDays: e.target.value }))}
-                  />
-                </div>
+                {payoutForm.payoutScheduleMode === 'end_of_month' && (
+                  <div className="aff-field" style={{ marginBottom: 0 }}>
+                    <label>Month-End Window (Days)</label>
+                    <input
+                      type="number"
+                      className="aff-input"
+                      min="1"
+                      max="15"
+                      value={payoutForm.payoutWindowDays}
+                      onChange={e => setPayoutForm(p => ({ ...p, payoutWindowDays: e.target.value }))}
+                    />
+                  </div>
+                )}
+                {payoutForm.payoutScheduleMode === 'monthly_day' && (
+                  <div className="aff-field" style={{ marginBottom: 0 }}>
+                    <label>Monthly Payout Day (1–31)</label>
+                    <input
+                      type="number"
+                      className="aff-input"
+                      min="1"
+                      max="31"
+                      value={payoutForm.payoutDay}
+                      onChange={e => setPayoutForm(p => ({ ...p, payoutDay: e.target.value }))}
+                    />
+                  </div>
+                )}
+                {payoutForm.payoutScheduleMode === 'anytime' && (
+                  <div className="aff-field" style={{ marginBottom: 0 }}>
+                    <label>Schedule Window</label>
+                    <input
+                      className="aff-input"
+                      readOnly
+                      disabled
+                      value="Always Open (24/7)"
+                    />
+                  </div>
+                )}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              {payoutForm.payoutScheduleMode !== 'anytime' && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '12px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={payoutForm.oneWithdrawalPerMonth}
+                    onChange={e => setPayoutForm(p => ({ ...p, oneWithdrawalPerMonth: e.target.checked }))}
+                  />
+                  Limit each affiliate to 1 withdrawal request per month (EAT)
+                </label>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <span className="aff-lab">
                   Current rule: Min ETB {fmtETB(payoutSettings?.min_withdrawal_amount || 100)} ·{' '}
-                  {payoutSettings?.payout_schedule_mode === 'anytime' ? 'Open anytime' : `Last ${payoutSettings?.payout_window_days || 3} days of month`}
+                  {payoutScheduleStatus?.activeRuleSummary ||
+                    (payoutSettings?.payout_schedule_mode === 'anytime'
+                      ? 'Open anytime'
+                      : payoutSettings?.payout_schedule_mode === 'monthly_day'
+                        ? `Day ${payoutSettings?.payout_day || 30} of each month (EAT)`
+                        : `Last ${payoutSettings?.payout_window_days || 3} days of month (EAT)`)}
+                  {payoutSettings?.payout_schedule_mode !== 'anytime' && payoutSettings?.one_withdrawal_per_month !== false
+                    ? ' · Max 1 request/mo'
+                    : ''}
                 </span>
                 <button type="submit" className="aff-btn-dark" disabled={isSubmitting}>
                   Save Payout Setup
@@ -2083,20 +2135,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
               <div className="aff-field">
                 <label>{ruleForm.calcMode === 'percent' ? 'Rate (%)' : 'Amount (ETB)'}</label>
                 <input type="number" step="0.01" min="0" className="aff-input" value={ruleForm.rateOrAmount} onChange={e => setRuleForm(f => ({ ...f, rateOrAmount: e.target.value }))} />
-              </div>
-            </div>
-            <div className="aff-grid aff-g3">
-              <div className="aff-field">
-                <label>Min Deposit</label>
-                <input type="number" step="1" min="0" className="aff-input" value={ruleForm.minQualifyingDeposit} onChange={e => setRuleForm(f => ({ ...f, minQualifyingDeposit: e.target.value }))} />
-              </div>
-              <div className="aff-field">
-                <label>Min Players/mo</label>
-                <input type="number" step="1" min="0" className="aff-input" value={ruleForm.minMonthlyPlayers} onChange={e => setRuleForm(f => ({ ...f, minMonthlyPlayers: e.target.value }))} />
-              </div>
-              <div className="aff-field">
-                <label>Active Window (d)</label>
-                <input type="number" step="1" min="1" className="aff-input" value={ruleForm.activeWindowDays} onChange={e => setRuleForm(f => ({ ...f, activeWindowDays: e.target.value }))} />
               </div>
             </div>
             <div className="aff-field">

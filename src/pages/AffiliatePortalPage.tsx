@@ -97,9 +97,9 @@ export const AffiliatePortalPage: React.FC = () => {
         setOverview(res.overview);
         setWdForm(prev => ({
           ...prev,
-          payoutMethod: prev.payoutMethod || res.overview.payoutMethod || 'Telebirr',
-          payoutAccount: prev.payoutAccount || res.overview.payoutAccount || res.overview.phone || '',
-          payoutAccountName: prev.payoutAccountName || res.overview.payoutAccountName || res.overview.fullName || ''
+          payoutMethod: res.overview.payoutMethod || 'Telebirr',
+          payoutAccount: res.overview.payoutAccount || res.overview.phone || '',
+          payoutAccountName: res.overview.payoutAccountName || res.overview.fullName || ''
         }));
       }
     } catch (err: any) {
@@ -164,9 +164,9 @@ export const AffiliatePortalPage: React.FC = () => {
         setWalletData(res.wallet);
         setWdForm(prev => ({
           ...prev,
-          payoutMethod: prev.payoutMethod || res.wallet.payoutMethod || 'Telebirr',
-          payoutAccount: prev.payoutAccount || res.wallet.payoutAccount || '',
-          payoutAccountName: prev.payoutAccountName || res.wallet.payoutAccountName || ''
+          payoutMethod: res.wallet.payoutMethod || 'Telebirr',
+          payoutAccount: res.wallet.payoutAccount || '',
+          payoutAccountName: res.wallet.payoutAccountName || ''
         }));
       }
     } catch (err: any) {
@@ -248,6 +248,18 @@ export const AffiliatePortalPage: React.FC = () => {
   const handleRequestWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
     setWdError(null);
+    if (!walletData?.scheduleStatus?.allowed) {
+      setWdError(`Withdrawals are closed. Next open window: ${walletData?.scheduleStatus?.nextWindowLabel || 'End of Month'}.`);
+      return;
+    }
+    if (walletData?.hasOpenWithdrawal) {
+      setWdError('You already have an open withdrawal request awaiting review or payout.');
+      return;
+    }
+    if (walletData?.usedMonthlyWithdrawal) {
+      setWdError('Monthly limit reached: only 1 withdrawal request per month (EAT) is allowed.');
+      return;
+    }
     const amt = Number(wdForm.amount);
     if (!Number.isFinite(amt) || amt <= 0) {
       setWdError('Please enter a valid withdrawal amount.');
@@ -258,9 +270,9 @@ export const AffiliatePortalPage: React.FC = () => {
       setIsSubmittingWd(true);
       const res = await apiClient.affiliatePortal.requestWithdrawal({
         amount: amt,
-        payoutMethod: wdForm.payoutMethod,
-        payoutAccount: wdForm.payoutAccount,
-        payoutAccountName: wdForm.payoutAccountName
+        payoutMethod: walletData?.payoutMethod || overview?.payoutMethod || wdForm.payoutMethod,
+        payoutAccount: walletData?.payoutAccount || overview?.payoutAccount || wdForm.payoutAccount,
+        payoutAccountName: walletData?.payoutAccountName || overview?.payoutAccountName || wdForm.payoutAccountName
       });
       if (res?.success) {
         showToast(`✅ Withdrawal request for ETB ${fmtETB(amt)} submitted!`);
@@ -1002,83 +1014,128 @@ export const AffiliatePortalPage: React.FC = () => {
 
             <div className="aff-portal-grid aff-portal-g2-eq">
               {/* Request Withdrawal Form */}
-              <form className="aff-portal-card" onSubmit={handleRequestWithdrawal}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Request Withdrawal</h3>
-                  <span className={`aff-portal-chip ${walletData?.scheduleStatus?.allowed ? 'green' : 'amber'}`}>
-                    {walletData?.scheduleStatus?.allowed
-                      ? 'Payout Window Open'
-                      : `Opens ${walletData?.scheduleStatus?.nextWindowLabel || 'Month-End'}`}
-                  </span>
-                </div>
+              {(() => {
+                const scheduleAllowed = Boolean(walletData?.scheduleStatus?.allowed);
+                const hasOpenWd = Boolean(walletData?.hasOpenWithdrawal);
+                const usedMonthlyWd = Boolean(walletData?.usedMonthlyWithdrawal);
+                const minWd = Number(walletData?.payoutSettings?.minWithdrawalAmount ?? 100);
+                const currentBal = Number(walletData?.walletBalance ?? overview?.walletBalance ?? 0);
+                const insufficientBal = Boolean(walletData) && currentBal < minWd;
+                const canSubmitWd = scheduleAllowed && !hasOpenWd && !usedMonthlyWd && !insufficientBal;
 
-                {wdError && (
-                  <div style={{ background: '#fef2f2', color: '#991b1b', padding: '10px 12px', borderRadius: '12px', fontSize: '13px', fontWeight: 600, marginBottom: '12px' }}>
-                    {wdError}
-                  </div>
-                )}
+                const lockedMethod = walletData?.payoutMethod || overview?.payoutMethod || wdForm.payoutMethod || 'Telebirr';
+                const lockedAccount = walletData?.payoutAccount || overview?.payoutAccount || wdForm.payoutAccount || overview?.phone || '';
+                const lockedAccountName = walletData?.payoutAccountName || overview?.payoutAccountName || wdForm.payoutAccountName || overview?.fullName || '';
 
-                <div className="aff-portal-grid aff-portal-g2-eq">
-                  <div className="aff-portal-field">
-                    <label>Amount (ETB)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={walletData?.payoutSettings?.minWithdrawalAmount || 10}
-                      className="aff-portal-input"
-                      required
-                      placeholder={`Min ${walletData?.payoutSettings?.minWithdrawalAmount || 100}`}
-                      value={wdForm.amount}
-                      onChange={e => setWdForm(f => ({ ...f, amount: e.target.value }))}
-                    />
-                  </div>
-                  <div className="aff-portal-field">
-                    <label>Payout Method</label>
-                    <select
-                      className="aff-portal-input"
-                      value={wdForm.payoutMethod}
-                      onChange={e => setWdForm(f => ({ ...f, payoutMethod: e.target.value }))}
+                let lockReason = '';
+                let chipLabel = `Opens ${walletData?.scheduleStatus?.nextWindowLabel || 'Month-End'}`;
+                let chipClass = 'amber';
+                let buttonLabel = `Payouts Open ${walletData?.scheduleStatus?.nextWindowLabel || 'End of Month'}`;
+
+                if (!scheduleAllowed) {
+                  lockReason = `Payout window closed (${walletData?.scheduleStatus?.activeRuleSummary || 'Monthly schedule'}). Next open window: ${walletData?.scheduleStatus?.nextWindowLabel || 'Month-End'}.`;
+                } else if (hasOpenWd) {
+                  chipLabel = 'Open Request Active';
+                  lockReason = 'You already have an open withdrawal request awaiting review or payout.';
+                  buttonLabel = 'Withdrawal Request Already Open';
+                } else if (usedMonthlyWd) {
+                  chipLabel = 'Monthly Limit Used';
+                  lockReason = 'Only 1 withdrawal request per month (Ethiopia EAT) is allowed under the current payout rule.';
+                  buttonLabel = 'Monthly Request Already Used';
+                } else if (insufficientBal) {
+                  chipLabel = 'Below Minimum';
+                  lockReason = `Available balance (ETB ${fmtETB(currentBal)}) is below the minimum withdrawal of ETB ${fmtETB(minWd)}.`;
+                  buttonLabel = `Minimum Withdrawal ETB ${fmtETB(minWd)}`;
+                } else {
+                  chipClass = 'green';
+                  chipLabel = 'Payout Window Open';
+                  buttonLabel = 'Submit Withdrawal Request';
+                }
+
+                return (
+                  <form className="aff-portal-card" onSubmit={handleRequestWithdrawal}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
+                      <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Request Withdrawal</h3>
+                      <span className={`aff-portal-chip ${chipClass}`}>{chipLabel}</span>
+                    </div>
+
+                    {lockReason && (
+                      <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', padding: '10px 12px', borderRadius: '12px', fontSize: '12.5px', fontWeight: 600, marginBottom: '12px' }}>
+                        {lockReason}
+                      </div>
+                    )}
+
+                    {wdError && (
+                      <div style={{ background: '#fef2f2', color: '#991b1b', padding: '10px 12px', borderRadius: '12px', fontSize: '13px', fontWeight: 600, marginBottom: '12px' }}>
+                        {wdError}
+                      </div>
+                    )}
+
+                    <div className="aff-portal-grid aff-portal-g2-eq">
+                      <div className="aff-portal-field">
+                        <label>Amount (ETB)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min={minWd}
+                          className="aff-portal-input"
+                          required
+                          disabled={!canSubmitWd || isSubmittingWd}
+                          placeholder={`Min ${minWd}`}
+                          value={wdForm.amount}
+                          onChange={e => setWdForm(f => ({ ...f, amount: e.target.value }))}
+                        />
+                      </div>
+                      <div className="aff-portal-field">
+                        <label>Payout Method (Locked)</label>
+                        <input
+                          className="aff-portal-input"
+                          readOnly
+                          disabled
+                          value={lockedMethod}
+                          style={{ background: '#f8fafc', color: '#475569', cursor: 'not-allowed' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="aff-portal-grid aff-portal-g2-eq">
+                      <div className="aff-portal-field">
+                        <label>Account / Phone (Locked)</label>
+                        <input
+                          className="aff-portal-input"
+                          readOnly
+                          disabled
+                          value={lockedAccount}
+                          style={{ background: '#f8fafc', color: '#475569', cursor: 'not-allowed' }}
+                        />
+                      </div>
+                      <div className="aff-portal-field">
+                        <label>Account Holder Name (Locked)</label>
+                        <input
+                          className="aff-portal-input"
+                          readOnly
+                          disabled
+                          value={lockedAccountName}
+                          style={{ background: '#f8fafc', color: '#475569', cursor: 'not-allowed' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '12px' }}>
+                      Payout destination is managed by Super Admin. {walletData?.scheduleStatus?.activeRuleSummary ? `Rule: ${walletData.scheduleStatus.activeRuleSummary}.` : ''}
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="aff-portal-btn-dark"
+                      style={{ width: '100%' }}
+                      disabled={isSubmittingWd || !canSubmitWd}
                     >
-                      <option value="Telebirr">Telebirr</option>
-                      <option value="CBE Birr">CBE Birr</option>
-                      <option value="Bank Transfer">Bank Transfer</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="aff-portal-grid aff-portal-g2-eq">
-                  <div className="aff-portal-field">
-                    <label>Account / Phone</label>
-                    <input
-                      className="aff-portal-input"
-                      required
-                      value={wdForm.payoutAccount}
-                      onChange={e => setWdForm(f => ({ ...f, payoutAccount: e.target.value }))}
-                    />
-                  </div>
-                  <div className="aff-portal-field">
-                    <label>Account Holder Name</label>
-                    <input
-                      className="aff-portal-input"
-                      value={wdForm.payoutAccountName}
-                      onChange={e => setWdForm(f => ({ ...f, payoutAccountName: e.target.value }))}
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="aff-portal-btn-dark"
-                  style={{ width: '100%' }}
-                  disabled={isSubmittingWd || !walletData?.scheduleStatus?.allowed}
-                >
-                  {isSubmittingWd
-                    ? 'Submitting Request…'
-                    : walletData?.scheduleStatus?.allowed
-                      ? 'Submit Withdrawal Request'
-                      : `Payouts Open ${walletData?.scheduleStatus?.nextWindowLabel || 'End of Month'}`}
-                </button>
-              </form>
+                      {isSubmittingWd ? 'Submitting Request…' : buttonLabel}
+                    </button>
+                  </form>
+                );
+              })()}
 
               {/* Withdrawal History */}
               <div className="aff-portal-card">

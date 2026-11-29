@@ -7,6 +7,7 @@ import { requireAdmin, AuthenticatedRequest } from '../middleware/auth.ts';
 import {
   adjustAffiliateWallet,
   approveCommission,
+  isWithinWithdrawalSchedule,
   logAffiliateAudit,
   rejectCommission,
   reverseCommission,
@@ -311,7 +312,18 @@ adminAffiliatesRouter.put('/rules/:type', requireAdmin, async (req: Authenticate
 adminAffiliatesRouter.get('/payout-settings', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const r = await query(`SELECT * FROM affiliate_payout_settings WHERE id = 1`);
-    return res.json({ success: true, settings: r.rows[0] || { min_withdrawal_amount: 100, payout_schedule_mode: 'end_of_month', payout_window_days: 3 } });
+    const settings = r.rows[0] || {
+      min_withdrawal_amount: 100,
+      payout_schedule_mode: 'end_of_month',
+      payout_window_days: 3,
+      payout_day: 30,
+      one_withdrawal_per_month: true
+    };
+    return res.json({
+      success: true,
+      settings,
+      scheduleStatus: isWithinWithdrawalSchedule(settings)
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Failed to load payout settings' });
   }
@@ -322,20 +334,30 @@ adminAffiliatesRouter.get('/payout-settings', requireAdmin, async (_req: Authent
  */
 adminAffiliatesRouter.put('/payout-settings', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { minWithdrawalAmount, payoutScheduleMode, payoutWindowDays } = req.body;
+    const { minWithdrawalAmount, payoutScheduleMode, payoutWindowDays, payoutDay, oneWithdrawalPerMonth } = req.body;
     const prevRes = await query(`SELECT * FROM affiliate_payout_settings WHERE id = 1`);
     const prev = prevRes.rows[0] || {};
 
     const minAmt = minWithdrawalAmount !== undefined ? Math.max(10, parseFloat(minWithdrawalAmount)) : parseFloat(prev.min_withdrawal_amount || '100');
-    const mode = payoutScheduleMode === 'anytime' || payoutScheduleMode === 'end_of_month' ? payoutScheduleMode : (prev.payout_schedule_mode || 'end_of_month');
-    const winDays = payoutWindowDays !== undefined ? Math.max(1, Math.min(15, parseInt(payoutWindowDays, 10))) : parseInt(prev.payout_window_days || '3', 10);
+    const mode = ['anytime', 'end_of_month', 'monthly_day'].includes(payoutScheduleMode)
+      ? payoutScheduleMode
+      : (prev.payout_schedule_mode || 'end_of_month');
+    const winDays = payoutWindowDays !== undefined ? Math.max(1, Math.min(15, parseInt(payoutWindowDays, 10) || 3)) : parseInt(prev.payout_window_days || '3', 10);
+    const nextPayoutDay = payoutDay !== undefined ? Math.max(1, Math.min(31, parseInt(payoutDay, 10) || 30)) : parseInt(prev.payout_day || '30', 10);
+    const nextOnePerMonth = typeof oneWithdrawalPerMonth === 'boolean' ? oneWithdrawalPerMonth : (prev.one_withdrawal_per_month ?? true);
 
     const upRes = await query(
       `UPDATE affiliate_payout_settings
-       SET min_withdrawal_amount = $1, payout_schedule_mode = $2, payout_window_days = $3, updated_by = $4, updated_at = NOW()
+       SET min_withdrawal_amount = $1,
+           payout_schedule_mode = $2,
+           payout_window_days = $3,
+           payout_day = $4,
+           one_withdrawal_per_month = $5,
+           updated_by = $6,
+           updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
-      [minAmt, mode, winDays, req.user?.id || null]
+      [minAmt, mode, winDays, nextPayoutDay, nextOnePerMonth, req.user?.id || null]
     );
 
     await logAffiliateAudit(
@@ -348,7 +370,11 @@ adminAffiliatesRouter.put('/payout-settings', requireAdmin, async (req: Authenti
       upRes.rows[0]
     );
 
-    return res.json({ success: true, settings: upRes.rows[0] });
+    return res.json({
+      success: true,
+      settings: upRes.rows[0],
+      scheduleStatus: isWithinWithdrawalSchedule(upRes.rows[0])
+    });
   } catch (err: any) {
     console.error('❌ [Update Affiliate Payout Settings Error]:', err);
     return res.status(500).json({ success: false, error: 'Failed to update payout settings' });

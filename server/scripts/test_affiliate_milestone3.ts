@@ -66,17 +66,42 @@ async function main() {
 
     const openSched = isWithinWithdrawalSchedule({ payout_schedule_mode: 'anytime', payout_window_days: 3 });
     assert.strictEqual(openSched.allowed, true, 'Anytime schedule should allow withdrawals');
-    const eomMidMonth = isWithinWithdrawalSchedule(
+
+    // End of month EAT boundary check: 2026-11-27T20:59:59Z == Nov 27 23:59 EAT (Closed for 3d window)
+    const eomBeforeMidnightEat = isWithinWithdrawalSchedule(
       { payout_schedule_mode: 'end_of_month', payout_window_days: 3 },
-      new Date('2026-11-15T10:00:00Z')
+      new Date('2026-11-27T20:59:59Z')
     );
-    assert.strictEqual(eomMidMonth.allowed, false, 'Mid-month must block end_of_month withdrawals');
-    const eomEndMonth = isWithinWithdrawalSchedule(
+    assert.strictEqual(eomBeforeMidnightEat.allowed, false, 'Nov 27 23:59 EAT must be closed for 3-day month-end window');
+
+    // 2026-11-27T21:00:00Z == Nov 28 00:00 EAT (Open for 3d window)
+    const eomAfterMidnightEat = isWithinWithdrawalSchedule(
       { payout_schedule_mode: 'end_of_month', payout_window_days: 3 },
-      new Date('2026-11-29T10:00:00Z')
+      new Date('2026-11-27T21:00:00Z')
     );
-    assert.strictEqual(eomEndMonth.allowed, true, 'Last 3 days must allow end_of_month withdrawals');
-    console.log('✅ End-of-month withdrawal schedule gate verified');
+    assert.strictEqual(eomAfterMidnightEat.allowed, true, 'Nov 28 00:00 EAT must open 3-day month-end window');
+    assert.strictEqual(eomAfterMidnightEat.eatMonthKey, '2026-11', 'EAT month key should match 2026-11');
+
+    // Monthly day mode + February clamping
+    const monthlyDayMatch = isWithinWithdrawalSchedule(
+      { payout_schedule_mode: 'monthly_day', payout_day: 25 },
+      new Date('2026-11-25T12:00:00Z')
+    );
+    assert.strictEqual(monthlyDayMatch.allowed, true, 'Day 25 EAT should match payout_day=25');
+
+    const monthlyDayAfter = isWithinWithdrawalSchedule(
+      { payout_schedule_mode: 'monthly_day', payout_day: 25 },
+      new Date('2026-11-26T12:00:00Z')
+    );
+    assert.strictEqual(monthlyDayAfter.allowed, false, 'Day 26 EAT must be closed for payout_day=25');
+    assert.strictEqual(monthlyDayAfter.nextWindowLabel, 'Dec 25', 'Next window should roll to Dec 25');
+
+    const febClamp = isWithinWithdrawalSchedule(
+      { payout_schedule_mode: 'monthly_day', payout_day: 31 },
+      new Date('2026-02-28T10:00:00Z')
+    );
+    assert.strictEqual(febClamp.allowed, true, 'Day 31 should clamp cleanly to Feb 28 in non-leap year');
+    console.log('✅ EAT payout schedule modes (anytime, end_of_month, monthly_day, Feb clamping) verified');
 
     await withTransaction(async (client) => {
       const lock = await client.query(`SELECT wallet_balance FROM affiliates WHERE id = $1 FOR UPDATE`, [affAId]);
@@ -101,7 +126,36 @@ async function main() {
 
     const postBal = await query(`SELECT wallet_balance FROM affiliates WHERE id = $1`, [affAId]);
     assert.strictEqual(parseFloat(postBal.rows[0].wallet_balance), 300, 'Wallet balance after hold should equal 300');
-    console.log('✅ Atomic withdrawal hold & wallet ledger verified');
+
+    // Verify open-request + 1-per-EAT-month SQL counts used by POST /withdrawals
+    const lockCounts = await query(
+      `SELECT COUNT(*) FILTER (WHERE status IN ('pending', 'approved')) AS open_cnt,
+              COUNT(*) FILTER (
+                WHERE status <> 'rejected'
+                  AND TO_CHAR((created_at AT TIME ZONE 'Africa/Addis_Ababa')::date, 'YYYY-MM') = TO_CHAR((NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date, 'YYYY-MM')
+              ) AS month_cnt
+       FROM affiliate_withdrawal_requests
+       WHERE affiliate_id = $1`,
+      [affAId]
+    );
+    assert.strictEqual(parseInt(lockCounts.rows[0].open_cnt, 10), 1, 'Pending withdrawal must trigger open_cnt=1 lock');
+    assert.strictEqual(parseInt(lockCounts.rows[0].month_cnt, 10), 1, 'Non-rejected withdrawal must trigger 1-per-EAT-month lock');
+
+    // Rejecting clears both open_cnt and month_cnt so re-submission is allowed if rejected
+    await query(`UPDATE affiliate_withdrawal_requests SET status = 'rejected' WHERE affiliate_id = $1`, [affAId]);
+    const postRejectCounts = await query(
+      `SELECT COUNT(*) FILTER (WHERE status IN ('pending', 'approved')) AS open_cnt,
+              COUNT(*) FILTER (
+                WHERE status <> 'rejected'
+                  AND TO_CHAR((created_at AT TIME ZONE 'Africa/Addis_Ababa')::date, 'YYYY-MM') = TO_CHAR((NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date, 'YYYY-MM')
+              ) AS month_cnt
+       FROM affiliate_withdrawal_requests
+       WHERE affiliate_id = $1`,
+      [affAId]
+    );
+    assert.strictEqual(parseInt(postRejectCounts.rows[0].open_cnt, 10), 0, 'Rejected request must not lock open_cnt');
+    assert.strictEqual(parseInt(postRejectCounts.rows[0].month_cnt, 10), 0, 'Rejected request must not count toward monthly quota');
+    console.log('✅ Atomic withdrawal hold, open-request lock & 1-per-EAT-month enforcement verified');
   } finally {
     if (playerId) await query(`DELETE FROM users WHERE id = $1`, [playerId]).catch(() => {});
     for (const aid of [affAId, affBId]) {

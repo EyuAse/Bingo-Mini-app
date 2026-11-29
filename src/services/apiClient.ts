@@ -1315,16 +1315,22 @@ export const apiClient = {
       async getPayoutSettings() {
         const adminHeaders = await getAdminAuthHeader();
         const res = await fetch(`${API_BASE}/admin/affiliates/payout-settings`, { headers: { ...adminHeaders } });
-        return handleResponse<{ success: boolean; settings: any }>(res);
+        return handleResponse<{ success: boolean; settings: any; scheduleStatus?: any }>(res);
       },
-      async updatePayoutSettings(payload: { minWithdrawalAmount?: number; payoutScheduleMode?: string; payoutWindowDays?: number }) {
+      async updatePayoutSettings(payload: {
+        minWithdrawalAmount?: number;
+        payoutScheduleMode?: string;
+        payoutWindowDays?: number;
+        payoutDay?: number;
+        oneWithdrawalPerMonth?: boolean;
+      }) {
         const adminHeaders = await getAdminAuthHeader();
         const res = await fetch(`${API_BASE}/admin/affiliates/payout-settings`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', ...adminHeaders },
           body: JSON.stringify(payload)
         });
-        return handleResponse<{ success: boolean; settings: any }>(res);
+        return handleResponse<{ success: boolean; settings: any; scheduleStatus?: any }>(res);
       },
       async listCommissions(params?: {
         status?: string;
