@@ -33,12 +33,17 @@ async function applyAffiliateSchema() {
 
   const client = await pool.connect();
   try {
-    const sqlPath = path.join(__dirname, '../db/migrations/20261129_affiliate_agent_system.sql');
-    const sql = fs.readFileSync(sqlPath, 'utf-8');
+    const baseSqlPath = path.join(__dirname, '../db/migrations/20261129_affiliate_agent_system.sql');
+    const ruleSqlPath = path.join(__dirname, '../db/migrations/20261129_affiliate_15pct_lifetime.sql');
+    const baseSql = fs.readFileSync(baseSqlPath, 'utf-8');
+    const ruleSql = fs.existsSync(ruleSqlPath) ? fs.readFileSync(ruleSqlPath, 'utf-8') : '';
 
     await client.query('BEGIN');
-    console.log('📄 [Affiliate Migration] Executing additive DDL on Staging...');
-    await client.query(sql);
+    console.log('📄 [Affiliate Migration] Executing additive DDL & 15% lifetime rules on Staging...');
+    await client.query(baseSql);
+    if (ruleSql) {
+      await client.query(ruleSql);
+    }
     await client.query('COMMIT');
 
     const [rulesRes, payoutRes, tablesRes, userColRes] = await Promise.all([

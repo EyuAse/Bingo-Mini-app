@@ -183,9 +183,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Affiliate Manager',
       iconPath: IC.aff,
       subItems: [
-        { id: 'affiliates-dir', label: 'Affiliates & Links', statusTag: 'Live' },
+        { id: 'affiliates-dir', label: 'Affiliates', statusTag: 'Live' },
         { id: 'affiliates-wallets', label: 'Wallets & Payouts', statusTag: 'Month' },
-        { id: 'affiliates-rules', label: 'Commission Setup', statusTag: '6 Rules' },
+        { id: 'affiliates-rules', label: 'Commission Setup', statusTag: '15% Rule' },
         { id: 'affiliates-reports', label: 'Reports & Ledger', statusTag: 'Audit' }
       ]
     },

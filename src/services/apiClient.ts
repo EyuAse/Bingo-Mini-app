@@ -1266,6 +1266,15 @@ export const apiClient = {
         });
         return handleResponse<{ success: boolean; token: string; affiliate: any }>(res);
       },
+      async resetPassword(id: string, newPassword: string) {
+        const adminHeaders = await getAdminAuthHeader();
+        const res = await fetch(`${API_BASE}/admin/affiliates/${id}/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...adminHeaders },
+          body: JSON.stringify({ newPassword })
+        });
+        return handleResponse<{ success: boolean; affiliate: any }>(res);
+      },
       async listLinks() {
         const adminHeaders = await getAdminAuthHeader();
         const res = await fetch(`${API_BASE}/admin/affiliates/links/list`, { headers: { ...adminHeaders } });

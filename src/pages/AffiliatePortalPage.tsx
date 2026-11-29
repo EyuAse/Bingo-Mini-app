@@ -73,18 +73,6 @@ export const AffiliatePortalPage: React.FC = () => {
   const [wdError, setWdError] = useState<string | null>(null);
   const [isSubmittingWd, setIsSubmittingWd] = useState(false);
 
-  // Tab 5: Profile State
-  const [profileForm, setProfileForm] = useState({
-    fullName: '',
-    phone: '',
-    payoutMethod: 'Telebirr',
-    payoutAccount: '',
-    payoutAccountName: '',
-    currentPassword: '',
-    newPassword: ''
-  });
-  const [isSavingProfile, setIsSavingProfile] = useState(false);
-
   const handleSessionError = useCallback(
     (err: any) => {
       const msg = err?.message || 'Request failed';
@@ -112,14 +100,6 @@ export const AffiliatePortalPage: React.FC = () => {
           payoutMethod: prev.payoutMethod || res.overview.payoutMethod || 'Telebirr',
           payoutAccount: prev.payoutAccount || res.overview.payoutAccount || res.overview.phone || '',
           payoutAccountName: prev.payoutAccountName || res.overview.payoutAccountName || res.overview.fullName || ''
-        }));
-        setProfileForm(prev => ({
-          ...prev,
-          fullName: res.overview.fullName || '',
-          phone: res.overview.phone || '',
-          payoutMethod: res.overview.payoutMethod || 'Telebirr',
-          payoutAccount: res.overview.payoutAccount || '',
-          payoutAccountName: res.overview.payoutAccountName || ''
         }));
       }
     } catch (err: any) {
@@ -294,31 +274,6 @@ export const AffiliatePortalPage: React.FC = () => {
     }
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      setIsSavingProfile(true);
-      const res = await apiClient.affiliatePortal.updateProfile({
-        fullName: profileForm.fullName,
-        phone: profileForm.phone,
-        payoutMethod: profileForm.payoutMethod,
-        payoutAccount: profileForm.payoutAccount,
-        payoutAccountName: profileForm.payoutAccountName,
-        currentPassword: profileForm.newPassword ? profileForm.currentPassword : undefined,
-        newPassword: profileForm.newPassword || undefined
-      });
-      if (res?.success) {
-        showToast('✅ Partner profile saved');
-        setProfileForm(p => ({ ...p, currentPassword: '', newPassword: '' }));
-        loadOverview();
-      }
-    } catch (err: any) {
-      showToast(`❌ ${err?.message || 'Failed to save profile'}`);
-    } finally {
-      setIsSavingProfile(false);
-    }
-  };
-
   if (!token) {
     return (
       <div className="aff-portal-root">
@@ -329,7 +284,7 @@ export const AffiliatePortalPage: React.FC = () => {
             </div>
             <h1 style={{ margin: '0 0 6px', fontSize: '25px', fontWeight: 800 }}>Partner Sign In</h1>
             <p style={{ margin: '0 0 18px', fontSize: '13.5px', color: '#64748b' }}>
-              Track your referred players, 6 commission tiers, monthly target progress, and payouts.
+              Track your referred players, 15% lifetime deposit commissions, and payouts.
             </p>
 
             {authError && (
@@ -551,40 +506,13 @@ export const AffiliatePortalPage: React.FC = () => {
             <div className="aff-portal-grid aff-portal-g2">
               <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
                 <div className="aff-portal-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <div>
-                      <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Monthly Player Registration Target</h3>
-                      <div className="aff-portal-lab" style={{ marginTop: '2px' }}>
-                        Progress toward unlocking this month's target bonus
-                      </div>
-                    </div>
-                    <span className={`aff-portal-chip ${(overview?.targetProgressPct || 0) >= 100 ? 'green' : 'blue'}`}>
-                      {overview?.monthPlayersCount || 0} / {overview?.monthlyTarget || 50} Players ({overview?.targetProgressPct || 0}%)
-                    </span>
-                  </div>
-
-                  <div className="aff-portal-progress-track">
-                    <div
-                      className="aff-portal-progress-fill"
-                      style={{ width: `${Math.min(100, overview?.targetProgressPct || 0)}%` }}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#64748b' }}>
-                    <span>
-                      {(overview?.monthPlayersCount || 0) >= (overview?.monthlyTarget || 50)
-                        ? '🎉 Monthly target achieved!'
-                        : `${Math.max(0, (overview?.monthlyTarget || 50) - (overview?.monthPlayersCount || 0))} more referred players needed this month`}
-                    </span>
-                    <span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                    <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 800 }}>Active Commission Streams</h3>
+                    <span className="aff-portal-chip blue">
                       Withdrawal Window:{' '}
-                      <b>{overview?.scheduleStatus?.allowed ? 'Open Now' : overview?.scheduleStatus?.nextWindowLabel || 'End of Month'}</b>
+                      {overview?.scheduleStatus?.allowed ? 'Open Now' : overview?.scheduleStatus?.nextWindowLabel || 'End of Month'}
                     </span>
                   </div>
-                </div>
-
-                <div className="aff-portal-card">
-                  <h3 style={{ margin: '0 0 10px', fontSize: '16.5px', fontWeight: 800 }}>Active Commission Streams</h3>
                   <div className="aff-portal-table-wrap">
                     <table>
                       <thead>
@@ -1241,26 +1169,29 @@ export const AffiliatePortalPage: React.FC = () => {
             ================================================================= */}
         {activeTab === 'profile' && (
           <div className="aff-portal-grid aff-portal-g2">
-            <form className="aff-portal-card" onSubmit={handleSaveProfile}>
-              <h3 style={{ margin: '0 0 14px', fontSize: '17.5px', fontWeight: 800 }}>Partner Account &amp; Payout Settings</h3>
+            <div className="aff-portal-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '14px', flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0, fontSize: '17.5px', fontWeight: 800 }}>Partner Account &amp; Payout Settings</h3>
+                <span className="aff-portal-chip blue">View Only · Managed by Admin</span>
+              </div>
 
               <div className="aff-portal-grid aff-portal-g2-eq">
                 <div className="aff-portal-field">
                   <label>Full Name</label>
                   <input
                     className="aff-portal-input"
-                    required
-                    value={profileForm.fullName}
-                    onChange={e => setProfileForm(f => ({ ...f, fullName: e.target.value }))}
+                    value={overview?.fullName || '—'}
+                    readOnly
+                    disabled
                   />
                 </div>
                 <div className="aff-portal-field">
                   <label>Phone Number</label>
                   <input
                     className="aff-portal-input"
-                    required
-                    value={profileForm.phone}
-                    onChange={e => setProfileForm(f => ({ ...f, phone: e.target.value }))}
+                    value={overview?.phone || '—'}
+                    readOnly
+                    disabled
                   />
                 </div>
               </div>
@@ -1268,61 +1199,48 @@ export const AffiliatePortalPage: React.FC = () => {
               <div className="aff-portal-grid aff-portal-g3">
                 <div className="aff-portal-field">
                   <label>Default Payout Method</label>
-                  <select
+                  <input
                     className="aff-portal-input"
-                    value={profileForm.payoutMethod}
-                    onChange={e => setProfileForm(f => ({ ...f, payoutMethod: e.target.value }))}
-                  >
-                    <option value="Telebirr">Telebirr</option>
-                    <option value="CBE Birr">CBE Birr</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                  </select>
+                    value={overview?.payoutMethod || 'Telebirr'}
+                    readOnly
+                    disabled
+                  />
                 </div>
                 <div className="aff-portal-field">
                   <label>Payout Account</label>
                   <input
                     className="aff-portal-input"
-                    value={profileForm.payoutAccount}
-                    onChange={e => setProfileForm(f => ({ ...f, payoutAccount: e.target.value }))}
+                    value={overview?.payoutAccount || overview?.phone || '—'}
+                    readOnly
+                    disabled
                   />
                 </div>
                 <div className="aff-portal-field">
                   <label>Account Name</label>
                   <input
                     className="aff-portal-input"
-                    value={profileForm.payoutAccountName}
-                    onChange={e => setProfileForm(f => ({ ...f, payoutAccountName: e.target.value }))}
+                    value={overview?.payoutAccountName || overview?.fullName || '—'}
+                    readOnly
+                    disabled
                   />
                 </div>
               </div>
 
-              <div className="aff-portal-grid aff-portal-g2-eq" style={{ marginTop: '6px', paddingTop: '12px', borderTop: '1px solid #f1f5f9' }}>
-                <div className="aff-portal-field">
-                  <label>Current Password (only to change)</label>
-                  <input
-                    type="password"
-                    className="aff-portal-input"
-                    placeholder="Required to set new password"
-                    value={profileForm.currentPassword}
-                    onChange={e => setProfileForm(f => ({ ...f, currentPassword: e.target.value }))}
-                  />
-                </div>
-                <div className="aff-portal-field">
-                  <label>New Portal Password / PIN</label>
-                  <input
-                    type="password"
-                    className="aff-portal-input"
-                    placeholder="Leave blank to keep existing"
-                    value={profileForm.newPassword}
-                    onChange={e => setProfileForm(f => ({ ...f, newPassword: e.target.value }))}
-                  />
-                </div>
+              <div
+                style={{
+                  marginTop: '10px',
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  fontSize: '12.5px',
+                  color: '#475569',
+                  fontWeight: 600
+                }}
+              >
+                🔒 Account profile, payout account, and portal password are view-only for security. Contact Lomi Bingo Admin if any detail needs to be updated.
               </div>
-
-              <button type="submit" className="aff-portal-btn-dark" disabled={isSavingProfile}>
-                {isSavingProfile ? 'Saving Changes…' : 'Save Profile Settings'}
-              </button>
-            </form>
+            </div>
 
             <div className="aff-portal-card">
               <h3 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 800 }}>Personal Referral QR &amp; Link</h3>

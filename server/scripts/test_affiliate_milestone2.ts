@@ -61,8 +61,7 @@ async function main() {
     playerId = playerRes.rows[0].id;
     assert(playerId, 'Player should be created');
 
-    // 3. Test Registration Commission + Target Trigger + Idempotency
-    await triggerRegistrationCommission(playerId, affiliateId);
+    // 3. Verify inactive Registration & Target rules award 0 commissions
     await triggerRegistrationCommission(playerId, affiliateId);
     await triggerTargetCommissionIfReached(affiliateId);
 
@@ -71,28 +70,25 @@ async function main() {
        WHERE affiliate_id = $1 AND commission_type IN ('registration', 'target')`,
       [affiliateId]
     );
-    const regCount = regComms.rows.filter(r => r.commission_type === 'registration').length;
-    const targetCount = regComms.rows.filter(r => r.commission_type === 'target').length;
-    assert.strictEqual(regCount, 1, 'Expected exactly 1 registration commission (idempotent)');
-    assert.strictEqual(targetCount, 1, 'Expected exactly 1 target commission (once per month)');
-    console.log('✅ Registration commission + Target bonus idempotency verified');
+    assert.strictEqual(regComms.rows.length, 0, 'Inactive registration/target rules must award 0 commissions');
+    console.log('✅ Inactive registration & target rules correctly award 0 commissions');
 
-    // 4. Test First Deposit below threshold (ETB 300 <= 500) -> should NOT award first_deposit
-    const belowRes = await triggerDepositCommission(playerId, 300, `REF-SMALL-${tag}`);
-    assert.strictEqual(belowRes, null, 'Deposit <= 500 ETB must not qualify for first_deposit bonus');
-
-    // 5. Test First Qualifying Deposit (ETB 600 > 500) -> 6% = ETB 36
-    const firstDep = await triggerDepositCommission(playerId, 600, `REF-FIRST-${tag}`);
-    assert(firstDep && Math.abs(firstDep.amount - 36) < 0.01, `Expected ETB 36.00 first deposit commission, got ${firstDep?.amount}`);
+    // 4. Test First Deposit (ETB 300, no min threshold) -> 15% = ETB 45.00
+    const firstSmallDep = await triggerDepositCommission(playerId, 300, `REF-FIRST300-${tag}`);
+    assert(firstSmallDep && Math.abs(firstSmallDep.amount - 45) < 0.01, `Expected ETB 45.00 (15% of 300), got ${firstSmallDep?.amount}`);
 
     // Duplicate deposit_ref_id must be no-op
-    const dupFirst = await triggerDepositCommission(playerId, 600, `REF-FIRST-${tag}`);
+    const dupFirst = await triggerDepositCommission(playerId, 300, `REF-FIRST300-${tag}`);
     assert.strictEqual(dupFirst, null, 'Duplicate deposit_ref_id must not double-credit commission');
 
-    // 6. Test Regular Subsequent Deposit (ETB 500) -> 2% = ETB 10
-    const regDep = await triggerDepositCommission(playerId, 500, `REF-REG-${tag}`);
-    assert(regDep && Math.abs(regDep.amount - 10) < 0.01, `Expected ETB 10.00 regular deposit commission, got ${regDep?.amount}`);
-    console.log('✅ First Deposit (6% > 500 ETB), Regular Deposit (2%), and Ref Idempotency verified');
+    // 5. Test Subsequent Lifetime Deposit (ETB 600) -> 15% = ETB 90.00
+    const secondDep = await triggerDepositCommission(playerId, 600, `REF-SECOND600-${tag}`);
+    assert(secondDep && Math.abs(secondDep.amount - 90) < 0.01, `Expected ETB 90.00 (15% of 600), got ${secondDep?.amount}`);
+
+    // 6. Test Third Lifetime Deposit (ETB 500) -> 15% = ETB 75.00
+    const thirdDep = await triggerDepositCommission(playerId, 500, `REF-THIRD500-${tag}`);
+    assert(thirdDep && Math.abs(thirdDep.amount - 75) < 0.01, `Expected ETB 75.00 (15% of 500), got ${thirdDep?.amount}`);
+    console.log('✅ Unified 15% Lifetime Deposit Commission verified across 1st & repeat deposits with idempotency');
 
     // 7. Verify wallet / pending totals match ledger cleanly
     const finalAff = await query(

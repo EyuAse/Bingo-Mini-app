@@ -60,12 +60,12 @@ const fmtCompactAxis = (n: number) => {
 };
 
 const RULE_THEMES: Record<string, { bg: string; fg: string; badge: string; icon: string }> = {
-  registration: { bg: '#dbeafe', fg: '#1d4ed8', badge: 'SIGNUP', icon: '👤' },
-  first_deposit: { bg: '#dcfce7', fg: '#15803d', badge: '1ST DEPOSIT', icon: '💎' },
-  regular_deposit: { bg: '#fef3c7', fg: '#b45309', badge: 'RECURRING', icon: '🔁' },
-  target: { bg: '#f3e8ff', fg: '#7e22ce', badge: 'TARGET', icon: '🎯' },
-  monthly: { bg: '#cffafe', fg: '#0e7490', badge: 'MONTHLY', icon: '📅' },
-  loyalty: { bg: '#ffe4e6', fg: '#be123c', badge: 'LOYALTY', icon: '👑' }
+  registration: { bg: '#dbeafe', fg: '#1d4ed8', badge: 'SIGNUP (LEGACY)', icon: '👤' },
+  first_deposit: { bg: '#dcfce7', fg: '#15803d', badge: '1ST DEPOSIT (LEGACY)', icon: '💎' },
+  regular_deposit: { bg: '#dcfce7', fg: '#15803d', badge: '15% LIFETIME DEPOSIT', icon: '💸' },
+  target: { bg: '#f3e8ff', fg: '#7e22ce', badge: 'TARGET (LEGACY)', icon: '🎯' },
+  monthly: { bg: '#cffafe', fg: '#0e7490', badge: 'MONTHLY (LEGACY)', icon: '📅' },
+  loyalty: { bg: '#ffe4e6', fg: '#be123c', badge: 'LOYALTY (LEGACY)', icon: '👑' }
 };
 
 export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view, onNavigateView: _onNavigateView }) => {
@@ -77,7 +77,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
   const [affiliates, setAffiliates] = useState<any[]>([]);
   const [selectedAffiliateId, setSelectedAffiliateId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<any>(null);
-  const [links, setLinks] = useState<any[]>([]);
   const [rules, setRules] = useState<any[]>([]);
   const [payoutSettings, setPayoutSettings] = useState<any>(null);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
@@ -119,15 +118,14 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
   });
 
   const [editingAffiliate, setEditingAffiliate] = useState<any>(null);
+  const [passwordModalAff, setPasswordModalAff] = useState<any>(null);
+  const [passwordForm, setPasswordForm] = useState({ newPassword: '', confirmPassword: '' });
   const [walletModalAff, setWalletModalAff] = useState<any>(null);
   const [walletAdjustForm, setWalletAdjustForm] = useState({
     mode: 'recharge' as 'recharge' | 'credit' | 'debit',
     amount: '100',
     reason: ''
   });
-
-  const [showLinkModal, setShowLinkModal] = useState(false);
-  const [linkForm, setLinkForm] = useState({ label: 'Partner Invite Link', maxUses: '', requiresApproval: true });
 
   const [editingRule, setEditingRule] = useState<any>(null);
   const [ruleForm, setRuleForm] = useState({
@@ -156,17 +154,16 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
       if (ovRes?.success) setOverview(ovRes.overview);
 
       if (view === 'directory') {
-        const [listRes, linksRes] = await Promise.all([
-          apiClient.admin.affiliates.list({ search: searchQuery || undefined, status: statusFilter }),
-          apiClient.admin.affiliates.listLinks()
-        ]);
+        const listRes = await apiClient.admin.affiliates.list({
+          search: searchQuery || undefined,
+          status: statusFilter
+        });
         if (listRes?.success) {
           setAffiliates(listRes.affiliates || []);
           if (!selectedAffiliateId && listRes.affiliates?.length > 0) {
             setSelectedAffiliateId(listRes.affiliates[0].id);
           }
         }
-        if (linksRes?.success) setLinks(linksRes.links || []);
       } else if (view === 'wallets') {
         const [listRes, wdRes] = await Promise.all([
           apiClient.admin.affiliates.list({ search: searchQuery || undefined }),
@@ -258,15 +255,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
     }
   }, [view, selectedAffiliateId]);
 
-  const handleCopy = (text: string, label: string) => {
-    try {
-      navigator.clipboard.writeText(text);
-      showToast(`📋 Copied ${label}`);
-    } catch {
-      showToast('Copy failed');
-    }
-  };
-
   const handleCreateAffiliate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -302,7 +290,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
         phone: editingAffiliate.phone,
         payoutMethod: editingAffiliate.payoutMethod,
         payoutAccount: editingAffiliate.payoutAccount,
-        monthlyTargetOverride: editingAffiliate.monthlyTargetOverride || null
+        newPassword: editingAffiliate.newPassword ? String(editingAffiliate.newPassword).trim() : undefined
       });
       showToast('✅ Affiliate updated');
       setEditingAffiliate(null);
@@ -378,22 +366,27 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
     }
   };
 
-  const handleCreateLink = async (e: React.FormEvent) => {
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!passwordModalAff) return;
+    const cleanPass = passwordForm.newPassword.trim();
+    if (cleanPass.length < 4) {
+      showToast('❌ Password must be at least 4 characters');
+      return;
+    }
+    if (passwordForm.confirmPassword && cleanPass !== passwordForm.confirmPassword.trim()) {
+      showToast('❌ Passwords do not match');
+      return;
+    }
     try {
       setIsSubmitting(true);
-      const res = await apiClient.admin.affiliates.createLink({
-        label: linkForm.label,
-        maxUses: linkForm.maxUses ? Number(linkForm.maxUses) : null,
-        requiresApproval: linkForm.requiresApproval
-      });
-      if (res.success) {
-        showToast('✅ Registration link created');
-        setShowLinkModal(false);
-        loadData();
-      }
+      await apiClient.admin.affiliates.resetPassword(passwordModalAff.id, cleanPass);
+      showToast(`🔑 Updated password for ${passwordModalAff.affiliateCode}`);
+      setPasswordModalAff(null);
+      setPasswordForm({ newPassword: '', confirmPassword: '' });
+      loadData();
     } catch (err: any) {
-      showToast(`❌ ${err?.message || 'Link creation failed'}`);
+      showToast(`❌ ${err?.message || 'Password reset failed'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -466,24 +459,9 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
     }
   };
 
-  const handleRunPeriodic = async () => {
-    try {
-      setIsSubmitting(true);
-      const res = await apiClient.admin.affiliates.runPeriodicCommissions();
-      if (res.success) {
-        showToast(`✅ Settled ${res.createdCount} Monthly/Loyalty entries (ETB ${fmtETB(res.totalAmount)})`);
-        loadData();
-      }
-    } catch (err: any) {
-      showToast(`❌ ${err?.message || 'Batch failed'}`);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const pendingApplications = affiliates.filter(a => a.approvalStatus === 'pending');
   const selectedAff = affiliates.find(a => a.id === selectedAffiliateId) || affiliates[0] || null;
-  const originBase = typeof window !== 'undefined' ? window.location.origin : '';
+  const activeSetupRules = rules.filter(r => r.commission_type === 'regular_deposit');
 
   return (
     <div className="affiliate-enqu-root">
@@ -595,7 +573,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                   <div>
                     <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Affiliates Directory</h3>
                     <div className="aff-lab" style={{ marginTop: '2px' }}>
-                      Manage approved partners, monthly player targets &amp; wallet status
+                      Admin-registered partners, lifetime 15% deposit commissions &amp; wallet status
                     </div>
                   </div>
                   <div className="aff-dir-toolbar">
@@ -632,7 +610,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                         <th>Status</th>
                         <th>Wallet</th>
                         <th>Players / Active</th>
-                        <th>Target</th>
+                        <th>Deposits</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -646,7 +624,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                         <tr>
                           <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: '#707070' }}>
                             <div style={{ marginBottom: '10px' }}>
-                              No affiliates registered yet. Add one directly or generate an invite link below.
+                              No affiliates registered yet. Add an affiliate directly from Admin.
                             </div>
                             <button type="button" className="aff-btn-dark aff-btn-cta" onClick={() => setShowCreateModal(true)}>
                               + Register Affiliate
@@ -680,77 +658,10 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                               {fmtInt(a.totalPlayers)} / <span style={{ color: '#16a34a', fontWeight: 700 }}>{fmtInt(a.activePlayers)}</span>
                             </td>
                             <td>
-                              {fmtInt(a.monthPlayers)} / {fmtInt(a.monthlyTarget)}
+                              <b>ETB {fmtETB(a.totalDepositsGenerated || 0)}</b>
                             </td>
                           </tr>
                         ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Registration Link Generator */}
-              <div className="aff-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>Affiliate Registration Links</h3>
-                    <div className="aff-lab" style={{ marginTop: '2px' }}>Share invite links so new affiliates can apply</div>
-                  </div>
-                  <button type="button" className="aff-btn-dark" onClick={() => setShowLinkModal(true)}>
-                    + Generate Link
-                  </button>
-                </div>
-
-                <div className="aff-table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Label</th>
-                        <th>Invite URL</th>
-                        <th>Uses</th>
-                        <th>State</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {links.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: '14px', color: '#707070' }}>
-                            No registration links generated yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        links.map(l => {
-                          const shareUrl = `${originBase}/#/affiliate-register?invite=${l.token}`;
-                          return (
-                            <tr key={l.id}>
-                              <td><b>{l.label || 'Partner Link'}</b></td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="aff-btn-ghost"
-                                  style={{ padding: '4px 10px', fontSize: '12px' }}
-                                  onClick={() => handleCopy(shareUrl, 'Registration Link')}
-                                >
-                                  Copy ?invite={l.token}
-                                </button>
-                              </td>
-                              <td>
-                                {l.uses_count}{l.max_uses ? ` / ${l.max_uses}` : ' / ∞'}
-                              </td>
-                              <td>
-                                <label className="aff-switch">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(l.is_active)}
-                                    onChange={() => apiClient.admin.affiliates.toggleLink(l.id, !l.is_active).then(loadData)}
-                                  />
-                                  <span className="aff-switch-track" />
-                                </label>
-                              </td>
-                            </tr>
-                          );
-                        })
                       )}
                     </tbody>
                   </table>
@@ -787,27 +698,31 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                       </div>
                     </div>
 
-                    <div style={{ marginTop: '14px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#cbd5e1' }}>
-                        <span>Monthly Target Progress</span>
-                        <b>
-                          {selectedAff.monthPlayers} / {selectedAff.monthlyTarget} players
-                        </b>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '14px' }}>
+                      <div>
+                        <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>Total Earned</div>
+                        <div style={{ fontSize: '15px', fontWeight: 800, color: '#86efac' }}>ETB {fmtETB(selectedAff.totalEarned)}</div>
                       </div>
-                      <div className="aff-progress-track">
-                        <div
-                          className="aff-progress-fill"
-                          style={{
-                            width: `${Math.min(100, Math.round((selectedAff.monthPlayers / Math.max(1, selectedAff.monthlyTarget)) * 100))}%`
-                          }}
-                        />
+                      <div>
+                        <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>Referred Deposits</div>
+                        <div style={{ fontSize: '15px', fontWeight: 800 }}>ETB {fmtETB(selectedAff.totalDepositsGenerated || 0)}</div>
                       </div>
                     </div>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '14px' }}>
-                    <button type="button" className="aff-btn-ghost" onClick={() => setEditingAffiliate({ ...selectedAff })}>
-                      Edit Info / Target
+                    <button type="button" className="aff-btn-ghost" onClick={() => setEditingAffiliate({ ...selectedAff, newPassword: '' })}>
+                      Edit Info
+                    </button>
+                    <button
+                      type="button"
+                      className="aff-btn-ghost"
+                      onClick={() => {
+                        setPasswordModalAff(selectedAff);
+                        setPasswordForm({ newPassword: '', confirmPassword: '' });
+                      }}
+                    >
+                      🔑 Change Password
                     </button>
                     <button type="button" className="aff-btn-ghost" onClick={() => setWalletModalAff(selectedAff)}>
                       Recharge / Adjust
@@ -819,7 +734,12 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                     >
                       {selectedAff.status === 'active' ? 'Suspend' : 'Activate'}
                     </button>
-                    <button type="button" className="aff-btn-dark" onClick={() => handleOpenSupportPortal(selectedAff)}>
+                    <button
+                      type="button"
+                      className="aff-btn-dark"
+                      style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
+                      onClick={() => handleOpenSupportPortal(selectedAff)}
+                    >
                       Access Portal
                     </button>
                   </div>
@@ -1036,13 +956,13 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
       )}
 
       {/* =================================================================
-          VIEW 3: SIX COMMISSION RULES + PAYOUT SETTINGS + AUDIT LOG
+          VIEW 3: LIFETIME DEPOSIT COMMISSION RULE + PAYOUT SETTINGS + AUDIT LOG
           ================================================================= */}
       {view === 'rules' && (
         <>
-          <div className="aff-grid aff-g3">
-            {rules.map(r => {
-              const theme = RULE_THEMES[r.commission_type] || { bg: '#f1f5f9', fg: '#334155', badge: r.commission_type, icon: '⚡' };
+          <div className="aff-grid aff-g2-eq" style={{ marginBottom: '15px' }}>
+            {activeSetupRules.map(r => {
+              const theme = RULE_THEMES[r.commission_type] || { bg: '#dcfce7', fg: '#15803d', badge: '15% LIFETIME DEPOSIT', icon: '💸' };
               return (
                 <div key={r.commission_type} className="aff-rule-card">
                   <div className="aff-rule-top">
@@ -1075,14 +995,9 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid #f1f5f9' }}>
                     <span style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                      {Number(r.min_qualifying_deposit) > 0 && `Min Deposit > ETB ${fmtETB(r.min_qualifying_deposit)}`}
-                      {Number(r.min_monthly_players) > 0 && `Target: ${r.min_monthly_players} players/mo`}
-                      {(r.commission_type === 'monthly' || r.commission_type === 'loyalty') && `Active: ${r.active_window_days}d`}
-                      {Number(r.min_qualifying_deposit) === 0 &&
-                        Number(r.min_monthly_players) === 0 &&
-                        r.commission_type !== 'monthly' &&
-                        r.commission_type !== 'loyalty' &&
-                        'No minimum threshold'}
+                      {Number(r.min_qualifying_deposit) > 0
+                        ? `Min Deposit >= ETB ${fmtETB(r.min_qualifying_deposit)}`
+                        : 'Applies to every deposit · Lifetime'}
                     </span>
                     <button type="button" className="aff-btn-ghost" onClick={() => openEditRule(r)}>
                       Configure
@@ -1091,6 +1006,23 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                 </div>
               );
             })}
+
+            <div className="aff-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <div>
+                <h3 style={{ margin: '0 0 6px 0', fontSize: '16.5px', fontWeight: 800 }}>How Affiliate Earnings Work</h3>
+                <div className="aff-lab" style={{ marginBottom: '12px' }}>
+                  Simplified single-tier lifetime commission model
+                </div>
+                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13.5px', color: '#334155', lineHeight: 1.7 }}>
+                  <li><b>Every Deposit, Lifetime:</b> Affiliates earn <b>{activeSetupRules[0]?.rate_or_amount ? `${parseFloat(activeSetupRules[0].rate_or_amount)}%` : '15%'}</b> on every approved deposit made by their referred players (1st and all repeat deposits).</li>
+                  <li><b>Zero Minimum Deposit:</b> Every approved player deposit qualifies unless Admin sets a minimum threshold.</li>
+                  <li><b>Admin-Only Onboarding:</b> Affiliate accounts and portal passwords are created and managed exclusively by Super Admin.</li>
+                </ul>
+              </div>
+              <div style={{ marginTop: '12px', fontSize: '12px', color: '#64748b' }}>
+                Rule changes bump the version automatically so past commissions remain immutable.
+              </div>
+            </div>
           </div>
 
           <div className="aff-grid aff-g2-eq">
@@ -1098,12 +1030,9 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
             <form className="aff-card" onSubmit={handleSavePayoutSettings}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Payout Setup &amp; Monthly Batch</h3>
+                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Payout Schedule Setup</h3>
                   <div className="aff-lab">Controls when affiliates can withdraw approved wallet balance</div>
                 </div>
-                <button type="button" className="aff-btn-ghost" disabled={isSubmitting} onClick={handleRunPeriodic}>
-                  Run Monthly Batch (2% &amp; 1%)
-                </button>
               </div>
 
               <div className="aff-grid aff-g3" style={{ marginBottom: '12px' }}>
@@ -1635,7 +1564,7 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                     className={`aff-subtab-btn ${reportSubTab === 'leaderboard' ? 'active' : ''}`}
                     onClick={() => setReportSubTab('leaderboard')}
                   >
-                    Top Affiliates &amp; Targets <span className="aff-subtab-count">{fmtInt(leaderboard.length)}</span>
+                    Top Affiliates <span className="aff-subtab-count">{fmtInt(leaderboard.length)}</span>
                   </button>
                   <button
                     type="button"
@@ -1668,13 +1597,13 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                         setCommPage(1);
                       }}
                     >
-                      <option value="all">All 6 Types</option>
-                      <option value="registration">Registration</option>
-                      <option value="first_deposit">First Deposit</option>
-                      <option value="regular_deposit">Regular Deposit</option>
-                      <option value="target">Target</option>
-                      <option value="monthly">Monthly</option>
-                      <option value="loyalty">Loyalty</option>
+                      <option value="all">All Commission Types</option>
+                      <option value="regular_deposit">Lifetime Deposit (15%)</option>
+                      <option value="first_deposit">First Deposit (Legacy)</option>
+                      <option value="registration">Registration (Legacy)</option>
+                      <option value="target">Target (Legacy)</option>
+                      <option value="monthly">Monthly (Legacy)</option>
+                      <option value="loyalty">Loyalty (Legacy)</option>
                     </select>
                     <select
                       className="aff-input"
@@ -1857,7 +1786,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                         <th>Affiliate</th>
                         <th>New Players</th>
                         <th>Total / Active (14d)</th>
-                        <th>Target Progress</th>
                         <th>Period Deposits</th>
                         <th>Commissions Earned</th>
                         <th>Action</th>
@@ -1866,58 +1794,47 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                     <tbody>
                       {leaderboard.length === 0 ? (
                         <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', padding: '22px', color: '#707070' }}>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: '22px', color: '#707070' }}>
                             No approved affiliates found in this period.
                           </td>
                         </tr>
                       ) : (
-                        leaderboard.map((row, idx) => {
-                          const targetPct = Math.min(100, Math.round((row.newPlayers / Math.max(1, row.monthlyTarget)) * 100));
-                          return (
-                            <tr key={row.id}>
-                              <td><b>#{idx + 1}</b></td>
-                              <td>
-                                <b>{row.fullName}</b>
-                                <div style={{ fontSize: '11.5px', color: '#707070' }}>
-                                  {row.affiliateCode} · <span className={`aff-chip ${row.status === 'active' ? 'green' : 'amber'}`}>{row.status.toUpperCase()}</span>
-                                </div>
-                              </td>
-                              <td><b>{fmtInt(row.newPlayers)}</b></td>
-                              <td>
-                                {fmtInt(row.totalPlayers)} / <span style={{ color: '#16a34a', fontWeight: 700 }}>{fmtInt(row.activePlayers)}</span>
-                              </td>
-                              <td>
-                                <div style={{ fontSize: '12px', fontWeight: 700 }}>
-                                  {fmtInt(row.newPlayers)} / {fmtInt(row.monthlyTarget)} ({targetPct}%)
-                                </div>
-                                <div className="aff-mini-progress">
-                                  <div className="aff-mini-progress-fill" style={{ width: `${targetPct}%` }} />
-                                </div>
-                              </td>
-                              <td><b>ETB {fmtETB(row.deposits)}</b></td>
-                              <td>
-                                <b style={{ color: '#15803d' }}>ETB {fmtETB(row.commissionsEarned)}</b>
-                                {row.pendingCommissions > 0 && (
-                                  <div style={{ fontSize: '11px', color: '#b45309' }}>+ETB {fmtETB(row.pendingCommissions)} pending</div>
-                                )}
-                              </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="aff-btn-ghost"
-                                  style={{ padding: '4px 10px', fontSize: '12px' }}
-                                  onClick={() => {
-                                    setReportAffiliateId(row.id);
-                                    setReportSubTab('ledger');
-                                    setCommPage(1);
-                                  }}
-                                >
-                                  Inspect
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })
+                        leaderboard.map((row, idx) => (
+                          <tr key={row.id}>
+                            <td><b>#{idx + 1}</b></td>
+                            <td>
+                              <b>{row.fullName}</b>
+                              <div style={{ fontSize: '11.5px', color: '#707070' }}>
+                                {row.affiliateCode} · <span className={`aff-chip ${row.status === 'active' ? 'green' : 'amber'}`}>{row.status.toUpperCase()}</span>
+                              </div>
+                            </td>
+                            <td><b>{fmtInt(row.newPlayers)}</b></td>
+                            <td>
+                              {fmtInt(row.totalPlayers)} / <span style={{ color: '#16a34a', fontWeight: 700 }}>{fmtInt(row.activePlayers)}</span>
+                            </td>
+                            <td><b>ETB {fmtETB(row.deposits)}</b></td>
+                            <td>
+                              <b style={{ color: '#15803d' }}>ETB {fmtETB(row.commissionsEarned)}</b>
+                              {row.pendingCommissions > 0 && (
+                                <div style={{ fontSize: '11px', color: '#b45309' }}>+ETB {fmtETB(row.pendingCommissions)} pending</div>
+                              )}
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="aff-btn-ghost"
+                                style={{ padding: '4px 10px', fontSize: '12px' }}
+                                onClick={() => {
+                                  setReportAffiliateId(row.id);
+                                  setReportSubTab('ledger');
+                                  setCommPage(1);
+                                }}
+                              >
+                                Inspect
+                              </button>
+                            </td>
+                          </tr>
+                        ))
                       )}
                     </tbody>
                   </table>
@@ -2020,13 +1937,9 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                 </select>
               </div>
               <div className="aff-field">
-                <label>Monthly Target (Players)</label>
-                <input type="number" className="aff-input" placeholder="Default 50" value={createForm.monthlyTargetOverride} onChange={e => setCreateForm(f => ({ ...f, monthlyTargetOverride: e.target.value }))} />
+                <label>Payout Account Number</label>
+                <input className="aff-input" placeholder="Defaults to phone" value={createForm.payoutAccount} onChange={e => setCreateForm(f => ({ ...f, payoutAccount: e.target.value }))} />
               </div>
-            </div>
-            <div className="aff-field">
-              <label>Payout Account Number</label>
-              <input className="aff-input" placeholder="Defaults to phone" value={createForm.payoutAccount} onChange={e => setCreateForm(f => ({ ...f, payoutAccount: e.target.value }))} />
             </div>
             <button type="submit" className="aff-btn-dark" style={{ width: '100%', justifyContent: 'center' }} disabled={isSubmitting}>
               {isSubmitting ? 'Creating...' : 'Create Affiliate Account'}
@@ -2060,16 +1973,63 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
                 </select>
               </div>
               <div className="aff-field">
-                <label>Monthly Target</label>
-                <input type="number" className="aff-input" value={editingAffiliate.monthlyTargetOverride ?? ''} placeholder="Default 50" onChange={e => setEditingAffiliate((p: any) => ({ ...p, monthlyTargetOverride: e.target.value }))} />
+                <label>Payout Account</label>
+                <input className="aff-input" value={editingAffiliate.payoutAccount || ''} onChange={e => setEditingAffiliate((p: any) => ({ ...p, payoutAccount: e.target.value }))} />
               </div>
             </div>
             <div className="aff-field">
-              <label>Payout Account</label>
-              <input className="aff-input" value={editingAffiliate.payoutAccount || ''} onChange={e => setEditingAffiliate((p: any) => ({ ...p, payoutAccount: e.target.value }))} />
+              <label>New Portal Password (Optional)</label>
+              <input
+                type="password"
+                className="aff-input"
+                placeholder="Leave blank to keep current password"
+                value={editingAffiliate.newPassword || ''}
+                onChange={e => setEditingAffiliate((p: any) => ({ ...p, newPassword: e.target.value }))}
+              />
             </div>
             <button type="submit" className="aff-btn-dark" style={{ width: '100%', justifyContent: 'center' }} disabled={isSubmitting}>
               Save Changes
+            </button>
+          </form>
+        </div>
+      )}
+
+      {passwordModalAff && (
+        <div className="aff-modal-overlay" onClick={() => setPasswordModalAff(null)}>
+          <form className="aff-modal" onClick={e => e.stopPropagation()} onSubmit={handleResetPasswordSubmit}>
+            <div className="aff-modal-head">
+              <h3>🔑 Change Password · {passwordModalAff.affiliateCode}</h3>
+              <button type="button" className="aff-btn-ghost" onClick={() => setPasswordModalAff(null)}>✕</button>
+            </div>
+            <div style={{ fontSize: '12.5px', color: '#64748b', marginBottom: '12px' }}>
+              Partner: <b>{passwordModalAff.fullName}</b> ({passwordModalAff.phone})
+            </div>
+            <div className="aff-field">
+              <label>New Portal Password / PIN</label>
+              <input
+                type="password"
+                className="aff-input"
+                required
+                minLength={4}
+                placeholder="Minimum 4 characters"
+                value={passwordForm.newPassword}
+                onChange={e => setPasswordForm(f => ({ ...f, newPassword: e.target.value }))}
+              />
+            </div>
+            <div className="aff-field">
+              <label>Confirm New Password</label>
+              <input
+                type="password"
+                className="aff-input"
+                required
+                minLength={4}
+                placeholder="Re-enter password"
+                value={passwordForm.confirmPassword}
+                onChange={e => setPasswordForm(f => ({ ...f, confirmPassword: e.target.value }))}
+              />
+            </div>
+            <button type="submit" className="aff-btn-dark" style={{ width: '100%', justifyContent: 'center' }} disabled={isSubmitting}>
+              {isSubmitting ? 'Updating Password...' : 'Update Affiliate Password'}
             </button>
           </form>
         </div>
@@ -2100,32 +2060,6 @@ export const AffiliateManagerDesk: React.FC<AffiliateManagerDeskProps> = ({ view
             </div>
             <button type="submit" className="aff-btn-dark" style={{ width: '100%', justifyContent: 'center' }} disabled={isSubmitting}>
               Apply Wallet Adjustment
-            </button>
-          </form>
-        </div>
-      )}
-
-      {showLinkModal && (
-        <div className="aff-modal-overlay" onClick={() => setShowLinkModal(false)}>
-          <form className="aff-modal" onClick={e => e.stopPropagation()} onSubmit={handleCreateLink}>
-            <div className="aff-modal-head">
-              <h3>Generate Registration Link</h3>
-              <button type="button" className="aff-btn-ghost" onClick={() => setShowLinkModal(false)}>✕</button>
-            </div>
-            <div className="aff-field">
-              <label>Campaign / Partner Label</label>
-              <input className="aff-input" value={linkForm.label} onChange={e => setLinkForm(f => ({ ...f, label: e.target.value }))} />
-            </div>
-            <div className="aff-field">
-              <label>Max Uses (Leave blank for unlimited)</label>
-              <input type="number" min="1" className="aff-input" value={linkForm.maxUses} onChange={e => setLinkForm(f => ({ ...f, maxUses: e.target.value }))} />
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 600, marginBottom: '14px' }}>
-              <input type="checkbox" checked={linkForm.requiresApproval} onChange={e => setLinkForm(f => ({ ...f, requiresApproval: e.target.checked }))} />
-              Require Admin approval before affiliate login
-            </label>
-            <button type="submit" className="aff-btn-dark" style={{ width: '100%', justifyContent: 'center' }} disabled={isSubmitting}>
-              Create Invite Link
             </button>
           </form>
         </div>

@@ -651,73 +651,11 @@ affiliatePortalRouter.post('/withdrawals', requireAffiliate, async (req: Affilia
 
 /**
  * PUT /api/affiliate-portal/profile
+ * Strictly view-only for Affiliate Partners; Admin manages account details, payout accounts & passwords.
  */
-affiliatePortalRouter.put('/profile', requireAffiliate, async (req: AffiliateAuthRequest, res: Response) => {
-  try {
-    const aff = req.affiliate;
-    const { fullName, phone, payoutMethod, payoutAccount, payoutAccountName, currentPassword, newPassword } = req.body || {};
-
-    const nextName = fullName !== undefined ? String(fullName).trim() : aff.full_name;
-    const nextPhone = phone !== undefined ? normalizePhone(phone) : aff.phone;
-    const nextMethod = payoutMethod !== undefined ? String(payoutMethod).trim() : aff.payout_method;
-    const nextAccount = payoutAccount !== undefined ? String(payoutAccount).trim() : aff.payout_account;
-    const nextAccountName = payoutAccountName !== undefined ? String(payoutAccountName).trim() : aff.payout_account_name;
-
-    if (nextName.length < 2) {
-      return res.status(400).json({ success: false, error: 'Full name must be at least 2 characters.' });
-    }
-    if (nextPhone.length < 9) {
-      return res.status(400).json({ success: false, error: 'Valid Ethiopian phone number is required.' });
-    }
-
-    if (nextPhone !== aff.phone) {
-      const dup = await query(`SELECT id FROM affiliates WHERE phone = $1 AND id <> $2 LIMIT 1`, [nextPhone, aff.id]);
-      if (dup.rows.length > 0) {
-        return res.status(400).json({ success: false, error: 'Phone number is already used by another affiliate.' });
-      }
-    }
-
-    let nextHash = aff.password_hash;
-    if (newPassword && String(newPassword).trim()) {
-      const cleanNewPass = String(newPassword).trim();
-      if (cleanNewPass.length < 4) {
-        return res.status(400).json({ success: false, error: 'New password must be at least 4 characters.' });
-      }
-      if (!req.impersonatedByAdmin) {
-        const match = await bcrypt.compare(String(currentPassword || ''), aff.password_hash || '');
-        if (!match) {
-          return res.status(400).json({ success: false, error: 'Current password is incorrect.' });
-        }
-      }
-      nextHash = await bcrypt.hash(cleanNewPass, 10);
-    }
-
-    const upRes = await query(
-      `UPDATE affiliates
-       SET full_name = $1, phone = $2, payout_method = $3, payout_account = $4,
-           payout_account_name = $5, password_hash = $6, updated_at = NOW()
-       WHERE id = $7
-       RETURNING id, affiliate_code, full_name, phone, payout_method, payout_account, payout_account_name, status, approval_status`,
-      [nextName, nextPhone, nextMethod, nextAccount, nextAccountName, nextHash, aff.id]
-    );
-
-    const updated = upRes.rows[0];
-    return res.json({
-      success: true,
-      affiliate: {
-        id: updated.id,
-        affiliateCode: updated.affiliate_code,
-        fullName: updated.full_name,
-        phone: updated.phone,
-        payoutMethod: updated.payout_method,
-        payoutAccount: updated.payout_account,
-        payoutAccountName: updated.payout_account_name,
-        status: updated.status,
-        approvalStatus: updated.approval_status
-      }
-    });
-  } catch (err: any) {
-    console.error('❌ [Affiliate Profile Update Error]:', err);
-    return res.status(500).json({ success: false, error: 'Failed to update profile' });
-  }
+affiliatePortalRouter.put('/profile', requireAffiliate, async (_req: AffiliateAuthRequest, res: Response) => {
+  return res.status(403).json({
+    success: false,
+    error: 'Profile and payout settings are view-only. Please contact Admin to update your account details or password.'
+  });
 });

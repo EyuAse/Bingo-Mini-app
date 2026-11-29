@@ -1255,12 +1255,18 @@ adminAffiliatesRouter.post('/', requireAdmin, async (req: AuthenticatedRequest, 
       { affiliateCode, fullName: cleanName, phone: cleanPhone }
     );
 
-    return res.json({ success: true, affiliate: insRes.rows[0] });
+    return res.json({ success: true, affiliate: sanitizeAffiliateRow(insRes.rows[0]) });
   } catch (err: any) {
     console.error('❌ [Create Affiliate Error]:', err);
     return res.status(500).json({ success: false, error: 'Failed to create affiliate' });
   }
 });
+
+function sanitizeAffiliateRow(row: any) {
+  if (!row) return row;
+  const { password_hash: _omitted, ...safe } = row;
+  return safe;
+}
 
 /**
  * GET /api/admin/affiliates/:id
@@ -1289,7 +1295,7 @@ adminAffiliatesRouter.get('/:id', requireAdmin, async (req: AuthenticatedRequest
 
     return res.json({
       success: true,
-      affiliate: affRes.rows[0],
+      affiliate: sanitizeAffiliateRow(affRes.rows[0]),
       players: playersRes.rows,
       transactions: txsRes.rows,
       commissions: commsRes.rows,
@@ -1312,9 +1318,31 @@ adminAffiliatesRouter.put('/:id', requireAdmin, async (req: AuthenticatedRequest
       return res.status(404).json({ success: false, error: 'Affiliate not found' });
     }
     const prev = prevRes.rows[0];
-    const { fullName, phone, payoutMethod, payoutAccount, payoutAccountName, monthlyTargetOverride, status } = req.body;
+    const { fullName, phone, payoutMethod, payoutAccount, payoutAccountName, monthlyTargetOverride, status, newPassword } = req.body;
 
     const cleanPhone = phone ? normalizePhone(phone) : prev.phone;
+    if (cleanPhone.length < 9) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid Ethiopian phone number' });
+    }
+
+    if (cleanPhone !== prev.phone) {
+      const dupRes = await query(`SELECT id FROM affiliates WHERE phone = $1 AND id <> $2 LIMIT 1`, [cleanPhone, id]);
+      if (dupRes.rows.length > 0) {
+        return res.status(400).json({ success: false, error: 'An affiliate with this phone number already exists' });
+      }
+    }
+
+    let nextPasswordHash = prev.password_hash;
+    let passwordUpdated = false;
+    if (newPassword !== undefined && String(newPassword).trim() !== '') {
+      const cleanPass = String(newPassword).trim();
+      if (cleanPass.length < 4) {
+        return res.status(400).json({ success: false, error: 'Password must be at least 4 characters' });
+      }
+      nextPasswordHash = await bcrypt.hash(cleanPass, 10);
+      passwordUpdated = true;
+    }
+
     const targetOverride = monthlyTargetOverride === '' || monthlyTargetOverride === null
       ? null
       : (monthlyTargetOverride !== undefined ? Math.max(1, parseInt(monthlyTargetOverride, 10)) : prev.monthly_target_override);
@@ -1323,8 +1351,8 @@ adminAffiliatesRouter.put('/:id', requireAdmin, async (req: AuthenticatedRequest
     const upRes = await query(
       `UPDATE affiliates
        SET full_name = $1, phone = $2, payout_method = $3, payout_account = $4,
-           payout_account_name = $5, monthly_target_override = $6, status = $7, updated_at = NOW()
-       WHERE id = $8
+           payout_account_name = $5, monthly_target_override = $6, status = $7, password_hash = $8, updated_at = NOW()
+       WHERE id = $9
        RETURNING *`,
       [
         fullName?.trim() || prev.full_name,
@@ -1334,6 +1362,7 @@ adminAffiliatesRouter.put('/:id', requireAdmin, async (req: AuthenticatedRequest
         payoutAccountName !== undefined ? String(payoutAccountName).trim() : prev.payout_account_name,
         targetOverride,
         nextStatus,
+        nextPasswordHash,
         id
       ]
     );
@@ -1345,13 +1374,60 @@ adminAffiliatesRouter.put('/:id', requireAdmin, async (req: AuthenticatedRequest
       'affiliate',
       id,
       { fullName: prev.full_name, phone: prev.phone, status: prev.status, monthlyTargetOverride: prev.monthly_target_override },
-      { fullName: upRes.rows[0].full_name, phone: upRes.rows[0].phone, status: nextStatus, monthlyTargetOverride: targetOverride }
+      { fullName: upRes.rows[0].full_name, phone: upRes.rows[0].phone, status: nextStatus, monthlyTargetOverride: targetOverride, passwordUpdated }
     );
 
-    return res.json({ success: true, affiliate: upRes.rows[0] });
+    return res.json({ success: true, affiliate: sanitizeAffiliateRow(upRes.rows[0]) });
   } catch (err: any) {
     console.error('❌ [Edit Affiliate Error]:', err);
     return res.status(500).json({ success: false, error: err?.message || 'Failed to update affiliate' });
+  }
+});
+
+/**
+ * POST /api/admin/affiliates/:id/reset-password
+ * Allows Super Admin to update/reset an affiliate's portal password securely.
+ */
+adminAffiliatesRouter.post('/:id/reset-password', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const cleanPass = String(req.body?.newPassword || '').trim();
+    if (cleanPass.length < 4) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 4 characters' });
+    }
+
+    const affRes = await query(`SELECT id, affiliate_code, full_name, phone FROM affiliates WHERE id = $1 LIMIT 1`, [id]);
+    if (affRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Affiliate not found' });
+    }
+    const aff = affRes.rows[0];
+    const nextHash = await bcrypt.hash(cleanPass, 10);
+
+    await query(`UPDATE affiliates SET password_hash = $1, updated_at = NOW() WHERE id = $2`, [nextHash, id]);
+
+    await logAffiliateAudit(
+      query,
+      { id: req.user?.id, fullName: req.user?.fullName },
+      'AFFILIATE_PASSWORD_RESET',
+      'affiliate',
+      id,
+      null,
+      { affiliateCode: aff.affiliate_code, fullName: aff.full_name },
+      'Admin updated affiliate portal password'
+    );
+
+    return res.json({
+      success: true,
+      affiliate: {
+        id: aff.id,
+        affiliateCode: aff.affiliate_code,
+        fullName: aff.full_name,
+        phone: aff.phone
+      }
+    });
+  } catch (err: any) {
+    console.error('❌ [Reset Affiliate Password Error]:', err);
+    return res.status(500).json({ success: false, error: 'Failed to update affiliate password' });
   }
 });
 
@@ -1382,7 +1458,7 @@ adminAffiliatesRouter.patch('/:id/status', requireAdmin, async (req: Authenticat
       reason
     );
 
-    return res.json({ success: true, affiliate: upRes.rows[0] });
+    return res.json({ success: true, affiliate: sanitizeAffiliateRow(upRes.rows[0]) });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Failed to update affiliate status' });
   }
@@ -1431,7 +1507,7 @@ adminAffiliatesRouter.post('/:id/approve-registration', requireAdmin, async (req
       reason
     );
 
-    return res.json({ success: true, affiliate: upRes.rows[0] });
+    return res.json({ success: true, affiliate: sanitizeAffiliateRow(upRes.rows[0]) });
   } catch (err: any) {
     console.error('❌ [Review Affiliate Application Error]:', err);
     return res.status(500).json({ success: false, error: err?.message || 'Failed to review affiliate application' });

@@ -703,42 +703,16 @@ export async function triggerDepositCommission(
     );
     if (dupRes.rows.length > 0) return null;
 
-    // Determine whether this is the player's first deposit
-    const priorCommRes = await client.query(
-      `SELECT COUNT(*) as cnt FROM affiliate_commissions
-       WHERE player_user_id = $1 AND commission_type IN ('first_deposit', 'regular_deposit') AND status <> 'reversed'`,
-      [playerUserId]
-    );
-    const hasPriorDepositComm = parseInt(priorCommRes.rows[0]?.cnt || '0', 10) > 0;
-
-    let isFirstDeposit = !hasPriorDepositComm;
-    if (isFirstDeposit) {
-      // Check historical approved deposits excluding the current reference
-      const priorDepRes = await client.query(
-        `SELECT COUNT(*) as cnt
-         FROM deposit_requests
-         WHERE user_id = $1
-           AND status = 'approved'
-           AND COALESCE(transaction_ref, '') <> $2`,
-        [playerUserId, depositRefId]
-      );
-      if (parseInt(priorDepRes.rows[0]?.cnt || '0', 10) > 0) {
-        isFirstDeposit = false;
-      }
-    }
-
-    const targetType = isFirstDeposit ? 'first_deposit' : 'regular_deposit';
+    // Unified Lifetime Deposit Commission rule (`regular_deposit`, e.g. 15% on every approved deposit)
     const ruleRes = await client.query(
-      `SELECT * FROM affiliate_commission_rules WHERE commission_type = $1 AND is_active = TRUE LIMIT 1`,
-      [targetType]
+      `SELECT * FROM affiliate_commission_rules WHERE commission_type = 'regular_deposit' AND is_active = TRUE LIMIT 1`
     );
     if (ruleRes.rows.length === 0) return null;
     const rule = ruleRes.rows[0];
 
     const minQual = parseFloat(rule.min_qualifying_deposit || '0');
-    if (minQual > 0) {
-      if (targetType === 'first_deposit' && amount <= minQual) return null;
-      if (targetType === 'regular_deposit' && amount < minQual) return null;
+    if (minQual > 0 && amount < minQual) {
+      return null;
     }
 
     const rateVal = parseFloat(rule.rate_or_amount || '0');
