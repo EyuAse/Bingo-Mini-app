@@ -34,7 +34,7 @@ import { kenoEngine } from './game/KenoGameEngine.ts';
 import { aviatorEngine } from './game/AviatorGameEngine.ts';
 import { telegramBotService } from './services/telegramBotService.ts';
 
-import rateLimit from 'express-rate-limit';
+import { authRateLimitRouter, walletLimiter } from './middleware/rateLimiters.ts';
 
 dotenv.config();
 
@@ -47,8 +47,8 @@ export { io };
 const app = express();
 const server = http.createServer(app);
 
-// Trust Render's reverse proxy so rate limiting tracks real client IPs
-app.set('trust proxy', 1);
+// Trust Cloudflare + Render's reverse proxy chain cleanly so real client IPs resolve accurately
+app.set('trust proxy', 2);
 
 const PORT = process.env.PORT || 5000;
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
@@ -304,25 +304,8 @@ app.post('/api/rooms/reset', (req, res) => {
   res.json({ success: true, message: 'Rooms reset to synchronized lobby.' });
 });
 
-// Rate Limiters for DoS and Brute-Force Hardening
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 100, // Telegram Mini Apps auto-auth on every open; 30 was too aggressive
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { success: false, error: 'Too many authentication attempts. Please try again in 15 minutes.' }
-});
-
-const walletLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  limit: 120, // Account for fallback polling during socket disconnection
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { success: false, error: 'Too many requests. Please slow down.' }
-});
-
-// Mount Routes with Rate Limiting
-app.use('/api/auth', authLimiter, authRouter);
+// Mount Routes with Proxy-Aware, Split Rate Limiting
+app.use('/api/auth', authRateLimitRouter, authRouter);
 app.use('/api/wallet/bonus-drop', bonusDropRouter);
 app.use('/api/wallet', walletLimiter, walletRouter);
 app.use('/api/admin/players', adminPlayersRouter);
