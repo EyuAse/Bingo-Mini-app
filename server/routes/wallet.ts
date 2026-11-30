@@ -269,6 +269,15 @@ router.post('/withdraw', requireAuth, async (req: AuthenticatedRequest, res) => 
         throw new Error('Wallet not found.');
       }
 
+      // 1b. Require at least 1 approved deposit before allowing withdrawal of signup-bonus winnings
+      const depositCheckRes = await client.query(
+        `SELECT 1 FROM deposit_requests WHERE user_id = $1 AND status = 'approved' LIMIT 1`,
+        [userId]
+      );
+      if (depositCheckRes.rows.length === 0) {
+        throw new Error('እባክዎ ገንዘብ ከማውጣትዎ በፊት ቢያንስ 1 ጊዜ ዲፖዚት ያድርጉ። / Please make at least 1 deposit before requesting a withdrawal.');
+      }
+
       const currentBalance = parseFloat(walletRes.rows[0].balance);
       if (currentBalance < numAmount) {
         throw new Error(`Insufficient balance. Available: ${currentBalance.toFixed(2)} ETB`);
