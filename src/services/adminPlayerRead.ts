@@ -1,21 +1,29 @@
 import { getApiBase } from '../config/env.ts';
 import type { PlayerGameFilter, PlayerHistoryPage } from '../types/adminPlayer.ts';
 
+function checkAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
+}
+
 // No automatic login, retries, POSTs, or cross-origin fallback for dossier/history reads.
 export function createAdminPlayerReader(baseUrl: string, token: string | null, fetcher: typeof fetch = fetch) {
   return async function read<T>(path: string, signal: AbortSignal): Promise<T> {
     if (!token) throw new Error('Admin session required. Sign in again to view player details.');
-    signal.throwIfAborted();
+    checkAborted(signal);
     const response = await fetcher(`${baseUrl.replace(/\/$/, '')}${path}`, {
       method: 'GET', headers: { Authorization: `Bearer ${token}` }, signal,
       credentials: 'omit', redirect: 'error'
     });
-    signal.throwIfAborted();
+    checkAborted(signal);
     if (!response.headers.get('content-type')?.includes('application/json')) {
       throw new Error('Player service unavailable. Retry on the selected backend.');
     }
     const data = await response.json();
-    signal.throwIfAborted();
+    checkAborted(signal);
     if (!response.ok || data.success !== true) {
       throw new Error(response.status === 401 || response.status === 403
         ? 'Admin session expired or access denied. Sign in again.'
