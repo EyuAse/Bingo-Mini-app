@@ -1,5 +1,8 @@
 import { Router, Response } from 'express';
-import { query, withTransaction } from '../db.ts';
+import { query, withTransaction, pool } from '../db.ts';
+import { ACCEPTED_TICKETS, ACCEPTED_AVIATOR, getPlayerGameStats, getPlayerGameHistory,
+  parseHistoryOptions, type ReportQuery } from '../services/adminPlayerReporting.ts';
+import { createPlayerHistoryHandler } from '../services/adminPlayerHistoryHandler.ts';
 import { requireAdmin, AuthenticatedRequest, markUserSuspended, markUserActive } from '../middleware/auth.ts';
 import { telegramBotService } from '../services/telegramBotService.ts';
 import { io } from '../io.ts';
@@ -10,6 +13,21 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 function isValidUuid(val: string): boolean {
   return UUID_REGEX.test(val);
+}
+
+// A short snapshot for reporting only; existing mutation handlers keep their own transactions.
+async function readPlayerReport<T>(read: (run: ReportQuery) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    const result = await read((sql, params) => client.query(sql, params));
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
 }
 
 function escapeHtml(input: string): string {
@@ -161,8 +179,9 @@ adminPlayersRouter.get('/export-csv', requireAdmin, async (req: AuthenticatedReq
         COALESCE(w.bonus, 0.00) as bonus,
         u.created_at as joined_at,
         (
-          COALESCE((SELECT COUNT(*) FROM game_tickets WHERE user_id = u.id), 0) +
-          COALESCE((SELECT COUNT(*) FROM keno_tickets WHERE user_id = u.id), 0)
+          COALESCE((SELECT COUNT(*) FROM game_tickets WHERE user_id = u.id AND status IN ${ACCEPTED_TICKETS}), 0) +
+          COALESCE((SELECT COUNT(*) FROM keno_tickets WHERE user_id = u.id AND status IN ${ACCEPTED_TICKETS}), 0) +
+          COALESCE((SELECT COUNT(*) FROM aviator_bets WHERE user_id = u.id AND status IN ${ACCEPTED_AVIATOR}), 0)
         ) as games_count
       FROM users u
       LEFT JOIN wallets w ON u.id = w.user_id
@@ -282,11 +301,13 @@ adminPlayersRouter.get('/', requireAdmin, async (req: AuthenticatedRequest, res:
         u.created_at as joined_at,
         COALESCE(u.last_login_at, u.created_at) as last_active_at,
         (
-          COALESCE((SELECT COUNT(*) FROM game_tickets WHERE user_id = u.id), 0) +
-          COALESCE((SELECT COUNT(*) FROM keno_tickets WHERE user_id = u.id), 0)
+          COALESCE((SELECT COUNT(*) FROM game_tickets WHERE user_id = u.id AND status IN ${ACCEPTED_TICKETS}), 0) +
+          COALESCE((SELECT COUNT(*) FROM keno_tickets WHERE user_id = u.id AND status IN ${ACCEPTED_TICKETS}), 0) +
+          COALESCE((SELECT COUNT(*) FROM aviator_bets WHERE user_id = u.id AND status IN ${ACCEPTED_AVIATOR}), 0)
         ) as "gamesCount",
-        COALESCE((SELECT COUNT(*) FROM game_tickets WHERE user_id = u.id), 0) as "bingoGamesCount",
-        COALESCE((SELECT COUNT(*) FROM keno_tickets WHERE user_id = u.id), 0) as "kenoGamesCount",
+        COALESCE((SELECT COUNT(*) FROM game_tickets WHERE user_id = u.id AND status IN ${ACCEPTED_TICKETS}), 0) as "bingoGamesCount",
+        COALESCE((SELECT COUNT(*) FROM keno_tickets WHERE user_id = u.id AND status IN ${ACCEPTED_TICKETS}), 0) as "kenoGamesCount",
+        COALESCE((SELECT COUNT(*) FROM aviator_bets WHERE user_id = u.id AND status IN ${ACCEPTED_AVIATOR}), 0) as "aviatorGamesCount",
         CASE
           WHEN u.referred_by IS NOT NULL THEN 'Referral'
           ELSE 'Direct'
@@ -322,6 +343,7 @@ adminPlayersRouter.get('/', requireAdmin, async (req: AuthenticatedRequest, res:
         games: parseInt(p.gamesCount || '0', 10),
         bingoGames: parseInt(p.bingoGamesCount || '0', 10),
         kenoGames: parseInt(p.kenoGamesCount || '0', 10),
+        aviatorGames: parseInt(p.aviatorGamesCount || '0', 10),
         source: p.source,
         joinedAt: new Date(p.joined_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
         lastActive: formatRelativeTime(p.last_active_at)
@@ -342,9 +364,12 @@ adminPlayersRouter.get('/', requireAdmin, async (req: AuthenticatedRequest, res:
   }
 });
 
+/** Read-only, player-scoped, cursor-paginated history across all supported games. */
+adminPlayersRouter.get('/:id/games', requireAdmin, createPlayerHistoryHandler(readPlayerReport));
+
 /**
  * 4. GET /api/admin/players/:id/details
- * Deep-Dive Dossier (Overview, Transactions, Games [Bingo + Keno], Notes, Audit Logs)
+ * Deep-Dive Dossier (Overview, Transactions, Games [Bingo + Keno + Aviator], Notes, Audit Logs)
  */
 adminPlayersRouter.get('/:id/details', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -386,14 +411,11 @@ adminPlayersRouter.get('/:id/details', requireAdmin, async (req: AuthenticatedRe
     const [
       depRes,
       wdRes,
-      stakeRes,
-      bingoWinRes,
-      kenoStatsRes,
+      gameReport,
       notesRes,
       logsRes,
       txsRes,
       gamesRes,
-      kenoGamesRes,
       refCountRes
     ] = await Promise.all([
       query(
@@ -404,28 +426,10 @@ adminPlayersRouter.get('/:id/details', requireAdmin, async (req: AuthenticatedRe
         `SELECT COALESCE(SUM(amount), 0) as total_wd FROM withdrawal_requests WHERE user_id = $1 AND status = 'approved'`,
         [id]
       ),
-      query(`
-        SELECT
-          COALESCE(SUM(bet_amount), 0) as total_stk,
-          COUNT(*) as games_count,
-          COUNT(*) FILTER (WHERE status = 'won') as bingo_ticket_wins
-        FROM game_tickets
-        WHERE user_id = $1
-      `, [id]),
-      query(`
-        SELECT COALESCE(SUM(amount), 0) as total_won, COUNT(*) as wins_count
-        FROM wallet_transactions
-        WHERE user_id = $1 AND type = 'win' AND COALESCE(reference_code, '') NOT LIKE 'KENO_WIN_%'
-      `, [id]),
-      query(`
-        SELECT
-          COALESCE(SUM(bet_amount), 0) as keno_stk,
-          COALESCE(SUM(payout_amount), 0) as keno_won,
-          COUNT(*) as keno_count,
-          COUNT(*) FILTER (WHERE status = 'won') as keno_wins
-        FROM keno_tickets
-        WHERE user_id = $1
-      `, [id]),
+      readPlayerReport(async run => ({
+        stats: await getPlayerGameStats(run, id),
+        history: await getPlayerGameHistory(run, id, parseHistoryOptions(id, {}))
+      })),
       query(`
         SELECT id, note, created_by, created_at
         FROM player_notes
@@ -466,48 +470,12 @@ adminPlayersRouter.get('/:id/details', requireAdmin, async (req: AuthenticatedRe
         ORDER BY gt.created_at DESC
         LIMIT 15
       `, [id]),
-      query(`
-        SELECT
-          id,
-          created_at,
-          round_number,
-          selected_numbers,
-          spot_count,
-          bet_amount,
-          is_bonus,
-          hit_count,
-          multiplier,
-          payout_amount,
-          status
-        FROM keno_tickets
-        WHERE user_id = $1
-        ORDER BY created_at DESC
-        LIMIT 15
-      `, [id]),
       query(`SELECT COUNT(*) as refs FROM referrals WHERE referrer_id = $1`, [id])
     ]);
 
     const totalDep = parseFloat(depRes.rows[0]?.total_dep || '0');
     const totalWd = parseFloat(wdRes.rows[0]?.total_wd || '0');
 
-    const bingoTotalStk = parseFloat(stakeRes.rows[0]?.total_stk || '0');
-    const bingoTotalWon = parseFloat(bingoWinRes.rows[0]?.total_won || '0');
-    const bingoGamesCount = parseInt(stakeRes.rows[0]?.games_count || '0', 10);
-    const bingoWinsCount = Math.max(
-      parseInt(bingoWinRes.rows[0]?.wins_count || '0', 10),
-      parseInt(stakeRes.rows[0]?.bingo_ticket_wins || '0', 10)
-    );
-
-    const kenoTotalStk = parseFloat(kenoStatsRes.rows[0]?.keno_stk || '0');
-    const kenoTotalWon = parseFloat(kenoStatsRes.rows[0]?.keno_won || '0');
-    const kenoGamesCount = parseInt(kenoStatsRes.rows[0]?.keno_count || '0', 10);
-    const kenoWinsCount = parseInt(kenoStatsRes.rows[0]?.keno_wins || '0', 10);
-
-    const totalStk = Number((bingoTotalStk + kenoTotalStk).toFixed(2));
-    const totalWon = Number((bingoTotalWon + kenoTotalWon).toFixed(2));
-    const gamesCount = bingoGamesCount + kenoGamesCount;
-    const winsCount = bingoWinsCount + kenoWinsCount;
-    const netResult = Number((totalWon - totalStk).toFixed(2));
     const refCount = parseInt(refCountRes.rows[0]?.refs || '0', 10);
 
     const formattedTxs = txsRes.rows.map(tx => {
@@ -531,52 +499,11 @@ adminPlayersRouter.get('/:id/details', requireAdmin, async (req: AuthenticatedRe
         roomLabel,
         `ETB ${parseFloat(g.stake || '0').toFixed(0)}`,
         `Cartela #${g.cartela_id}`,
-        g.status === 'won' ? 'Won' : 'Lost'
+        ({ won: 'Won', lost: 'Lost', active: 'Live', refunded: 'Refunded', cancelled: 'Cancelled' } as Record<string, string>)[g.status] || 'Unknown'
       ];
     });
 
-    const unifiedGameHistory = [
-      ...gamesRes.rows.map(g => {
-        const d = new Date(g.created_at);
-        const roomLabel = String(g.room_id || 'room-10').replace('room-', 'Room ');
-        return {
-          id: `bingo-${g.id}`,
-          gameType: 'Bingo' as const,
-          date: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-          createdAtMs: d.getTime(),
-          roomOrRound: roomLabel,
-          stake: parseFloat(g.stake || '0'),
-          entryDetail: `Cartela #${g.cartela_id}`,
-          resultLabel: g.status === 'won' ? 'Won' : 'Lost',
-          payoutAmount: 0,
-          status: g.status === 'won' ? 'won' : 'lost',
-          isBonus: false
-        };
-      }),
-      ...kenoGamesRes.rows.map(k => {
-        const d = new Date(k.created_at);
-        const payout = parseFloat(k.payout_amount || '0');
-        const mult = parseFloat(k.multiplier || '0');
-        const spots = parseInt(k.spot_count || '0', 10);
-        const hits = parseInt(k.hit_count || '0', 10);
-        const statusStr = k.status === 'won' ? 'Won' : (k.status === 'active' ? 'Live' : 'Lost');
-        return {
-          id: `keno-${k.id}`,
-          gameType: 'Keno' as const,
-          date: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-          createdAtMs: d.getTime(),
-          roomOrRound: `Round #${k.round_number}`,
-          stake: parseFloat(k.bet_amount || '0'),
-          entryDetail: `${spots} picks · ${hits} hits${mult > 0 ? ` (${mult}x)` : ''}`,
-          resultLabel: k.status === 'won' ? `Won +${payout.toFixed(0)}` : statusStr,
-          payoutAmount: payout,
-          status: k.status,
-          isBonus: Boolean(k.is_bonus)
-        };
-      })
-    ]
-      .sort((a, b) => b.createdAtMs - a.createdAtMs)
-      .slice(0, 20);
+    const unifiedGameHistory = gameReport.history.items;
 
     const formattedLogs = logsRes.rows.map(l => {
       const d = new Date(l.created_at);
@@ -623,25 +550,7 @@ adminPlayersRouter.get('/:id/details', requireAdmin, async (req: AuthenticatedRe
         bonus: parseFloat(user.bonus || '0'),
         totalDeposits: totalDep,
         totalWithdrawals: totalWd,
-        totalStaked: totalStk,
-        totalWon: totalWon,
-        netResult,
-        gamesCount,
-        winsCount,
-        bingoStats: {
-          gamesCount: bingoGamesCount,
-          winsCount: bingoWinsCount,
-          totalStaked: bingoTotalStk,
-          totalWon: bingoTotalWon,
-          netResult: Number((bingoTotalWon - bingoTotalStk).toFixed(2))
-        },
-        kenoStats: {
-          gamesCount: kenoGamesCount,
-          winsCount: kenoWinsCount,
-          totalStaked: kenoTotalStk,
-          totalWon: kenoTotalWon,
-          netResult: Number((kenoTotalWon - kenoTotalStk).toFixed(2))
-        },
+        ...gameReport.stats,
         notes: notesRes.rows.map(n => ({
           id: n.id,
           note: n.note,

@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createAdminPlayerReader } from '../../src/services/adminPlayerRead.ts';
+import { PlayerGameOverview } from '../../src/components/admin/PlayerGameOverview.tsx';
+import { PlayerGameHistoryPanel, formatPlayerMoney } from '../../src/components/admin/PlayerGameHistoryPanel.tsx';
+
+async function main() {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetcher = (async (url: any, init: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify({ success: false, error: 'private database detail' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  const controller = new AbortController();
+  const reader = createAdminPlayerReader('https://staging.example/api', 'fixture-token', fetcher);
+  await assert.rejects(reader('/admin/players/fixture/games', controller.signal), /selected backend/);
+  assert.equal(calls.length, 1);assert.equal(calls[0].url, 'https://staging.example/api/admin/players/fixture/games');
+  assert.equal(calls[0].init.method, 'GET');assert.equal(calls[0].init.redirect, 'error');assert.equal(calls[0].init.credentials, 'omit');
+  const unauthenticated = createAdminPlayerReader('/api', null, fetcher);
+  await assert.rejects(unauthenticated('/admin/players/fixture/details', controller.signal), /Admin session/);
+  assert.equal(calls.length, 1);
+  controller.abort();
+  await assert.rejects(reader('/admin/players/fixture/games', controller.signal));assert.equal(calls.length, 1);
+  let resolveResponse!: (value: Response) => void;
+  const delayed = createAdminPlayerReader('/api', 'fixture', (() => new Promise<Response>(resolve => { resolveResponse = resolve; })) as typeof fetch);
+  const abort = new AbortController();
+  const promise = delayed('/admin/players/old/details', abort.signal);abort.abort();
+  resolveResponse(new Response(JSON.stringify({ success: true, player: { id: 'old' } }), { headers: { 'Content-Type': 'application/json' } }));
+  await assert.rejects(promise);
+  const stats = { gamesCount: 559, winsCount: 132, totalStaked: 6496.5, totalWon: 6505.57, netResult: 9.07 };
+  const overview = renderToStaticMarkup(<PlayerGameOverview aviatorStats={stats} unclassifiedWinAmount={5.55} unclassifiedWinCreditsCount={1} />);
+  assert.match(overview, /Aviator played/);assert.match(overview, /559 bets · 132 cashouts · ETB 6,496.50/);
+  assert.match(overview, /Breakdown unavailable/);assert.match(overview, /Unclassified completed win credits/);
+  const empty = renderToStaticMarkup(<PlayerGameOverview aviatorStats={{ ...stats, gamesCount: 0, winsCount: 0, totalStaked: 0 }} />);
+  assert.match(empty, /0 bets · 0 cashouts · ETB 0.00/);
+  assert.equal(formatPlayerMoney(24.09), '24.09');
+  const loading = renderToStaticMarkup(<PlayerGameHistoryPanel playerId="fixture" />);
+  assert.match(loading, /Loading game history/);assert.match(loading, /Aviator/);assert.match(loading, /aria-busy="true"/);
+  const normalize = (s: string) => s.replace(/\r\n/g, '\n');
+  const baseline = JSON.parse(fs.readFileSync(new URL('./fixtures/adminPlayerProtectedBaseline.json',import.meta.url),'utf8'));
+  const current = normalize(fs.readFileSync('src/components/admin/PlayerAccountsDesk.tsx', 'utf8'));
+  const protectedPart = (s: string) => s.slice(s.indexOf('  const handleToggleStatus ='), s.indexOf('  const handleExportCSV ='));
+  const digest = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+  assert.equal(digest(protectedPart(current)), baseline.uiMutationCallbacks, 'Wallet/status/note/message mutation callbacks changed');
+  const mutationReader = (s: string) => s.slice(s.indexOf('  const apiFetch ='), s.indexOf('  const loadStats ='));
+  assert.equal(digest(mutationReader(current)), baseline.uiMutationReader, 'Existing admin action request helper changed');
+  console.log('PASS: strict GET reader, no fallback/login/redirect, abort races, overview/empty/loading SSR, money precision, unchanged admin mutation callbacks.');
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
