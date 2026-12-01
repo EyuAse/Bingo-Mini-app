@@ -86,22 +86,32 @@ async function fetchWithRetry(url: string, options?: RequestInit, retries = 3, d
   return fetch(url, options);
 }
 
+let pendingAdminLoginPromise: Promise<string | null> | null = null;
+
 export async function getAdminAuthHeader(): Promise<Record<string, string>> {
   if (typeof window === 'undefined') return {};
   let token = localStorage.getItem('lomi_admin_token');
   if (!token) {
-    try {
-      const res = await fetch(`${API_BASE}/auth/admin-login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '1234' })
+    if (!pendingAdminLoginPromise) {
+      pendingAdminLoginPromise = (async () => {
+        try {
+          const res = await fetch(`${API_BASE}/auth/admin-login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: '1234' })
+          });
+          const data = await res.json();
+          if (data.token) {
+            localStorage.setItem('lomi_admin_token', data.token);
+            return data.token as string;
+          }
+        } catch { }
+        return null;
+      })().finally(() => {
+        pendingAdminLoginPromise = null;
       });
-      const data = await res.json();
-      if (data.token) {
-        token = data.token;
-        localStorage.setItem('lomi_admin_token', data.token);
-      }
-    } catch { }
+    }
+    token = await pendingAdminLoginPromise;
   }
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
