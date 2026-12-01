@@ -1,8 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { getApiBase, LIVE_BACKEND_ORIGIN } from '../../config/env.ts';
 import { getAdminAuthHeader } from '../../services/apiClient.ts';
 import { EnquDeskHeader } from './EnquDeskHeader.tsx';
+import { PlayerGameHistoryPanel } from './PlayerGameHistoryPanel.tsx';
+import { PlayerGameOverview } from './PlayerGameOverview.tsx';
+import { readAdminPlayerJson } from '../../services/adminPlayerRead.ts';
+import type { GameStatsBreakdown, PlayerGameHistoryItem } from '../../types/adminPlayer.ts';
+import '../../styles/admin-player-history.css';
 
 const fmt = (n: number | string) => Number(n || 0).toLocaleString('en-US');
 
@@ -30,31 +35,10 @@ interface PlayerSummary {
   games: number;
   bingoGames?: number;
   kenoGames?: number;
+  aviatorGames?: number;
   source: string;
   joinedAt: string;
   lastActive: string;
-}
-
-interface GameStatsBreakdown {
-  gamesCount: number;
-  winsCount: number;
-  totalStaked: number;
-  totalWon: number;
-  netResult: number;
-}
-
-interface PlayerGameHistoryItem {
-  id: string;
-  gameType: 'Bingo' | 'Keno';
-  date: string;
-  createdAtMs: number;
-  roomOrRound: string;
-  stake: number;
-  entryDetail: string;
-  resultLabel: string;
-  payoutAmount: number;
-  status: string;
-  isBonus?: boolean;
 }
 
 interface PlayerDetails {
@@ -84,6 +68,9 @@ interface PlayerDetails {
   winsCount: number;
   bingoStats?: GameStatsBreakdown;
   kenoStats?: GameStatsBreakdown;
+  aviatorStats?: GameStatsBreakdown;
+  unclassifiedWinAmount?: number;
+  unclassifiedWinCreditsCount?: number;
   notes: Array<{ id: string; note: string; createdBy: string; createdAt: string }>;
   txs: Array<[string, string, string, string, string]>;
   gms: Array<[string, string, string, string, string]>;
@@ -119,6 +106,11 @@ export const PlayerAccountsDesk: React.FC = () => {
   const [selectedDetails, setSelectedDetails] = useState<PlayerDetails | null>(null);
   const [isLoadingList, setIsLoadingList] = useState<boolean>(true);
   const [isLoadingDetails, setIsLoadingDetails] = useState<boolean>(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [detailsRevision, setDetailsRevision] = useState(0);
+  const selectedIdRef = useRef(selectedPlayerId);
+  selectedIdRef.current = selectedPlayerId;
+  const detailsRequestRef = useRef<AbortController | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'All' | 'Active' | 'Suspended' | 'Under review'>('All');
@@ -129,7 +121,6 @@ export const PlayerAccountsDesk: React.FC = () => {
   const limit = 8;
 
   const [activeTab, setActiveTab] = useState<'ov' | 'tx' | 'gm' | 'lg'>('ov');
-  const [gameTypeFilter, setGameTypeFilter] = useState<'all' | 'Bingo' | 'Keno'>('all');
 
   const [newNoteInput, setNewNoteInput] = useState<string>('');
   const [isAddingNote, setIsAddingNote] = useState<boolean>(false);
@@ -226,21 +217,34 @@ export const PlayerAccountsDesk: React.FC = () => {
   }, [apiFetch, page, searchQuery, statusFilter, sourceFilter, sortFilter]);
 
   const loadDetails = useCallback(async (playerId: string) => {
+    if (selectedIdRef.current !== playerId) return;
+    detailsRequestRef.current?.abort();
+    const controller = new AbortController();
+    detailsRequestRef.current = controller;
+    const current = () => !controller.signal.aborted && detailsRequestRef.current === controller && selectedIdRef.current === playerId;
     try {
       setIsLoadingDetails(true);
-      const res = await apiFetch(`/admin/players/${playerId}/details`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.player) {
-          setSelectedDetails(data.player);
-        }
+      setDetailsError(null);
+      const data = await readAdminPlayerJson<{ success: true; player: PlayerDetails }>(`/admin/players/${encodeURIComponent(playerId)}/details`, controller.signal);
+      if (data.player?.id !== playerId) throw new Error('The response did not match the selected player. Please retry.');
+      if (current()) {
+        setSelectedDetails(data.player);
+        setDetailsRevision(n => n + 1);
+        setPlayers(list => list.map(player => player.id !== playerId ? player : {
+          ...player, wallet: data.player.wallet, bonus: data.player.bonus, games: data.player.gamesCount,
+          bingoGames: data.player.bingoStats?.gamesCount, kenoGames: data.player.kenoStats?.gamesCount,
+          aviatorGames: data.player.aviatorStats?.gamesCount
+        }));
       }
     } catch (e) {
-      console.warn('Failed to load player dossier:', e);
+      if (current()) {
+        setSelectedDetails(null);
+        setDetailsError(e instanceof Error ? e.message : 'Could not load the selected player.');
+      }
     } finally {
-      setIsLoadingDetails(false);
+      if (current()) setIsLoadingDetails(false);
     }
-  }, [apiFetch]);
+  }, []);
 
   useEffect(() => {
     void loadStats();
@@ -254,9 +258,17 @@ export const PlayerAccountsDesk: React.FC = () => {
   }, [loadPlayers, searchQuery]);
 
   useEffect(() => {
+    setSelectedDetails(null);
+    setDetailsError(null);
+    setActiveTab('ov');
+    setShowAdjustModal(false);
+    setShowMessageModal(false);
+    setShowSuspendModal(false);
+    setSuspendTarget(null);
     if (selectedPlayerId) {
       void loadDetails(selectedPlayerId);
-    }
+    } else { setIsLoadingDetails(false); }
+    return () => { detailsRequestRef.current?.abort(); };
   }, [selectedPlayerId, loadDetails]);
 
   const handleToggleStatus = async (
@@ -441,7 +453,7 @@ export const PlayerAccountsDesk: React.FC = () => {
       {/* 1. Unified Enqu Header (Preserves collapsed sidebar reopen toggle) */}
       <EnquDeskHeader
         title="Player Accounts"
-        subtitle="Full compliance directory, Bingo & Keno dossiers, balance ledger & instant account lock"
+        subtitle="Full compliance directory, Bingo, Keno & Aviator dossiers, balance ledger & instant account lock"
         badge={`${fmt(stats.totalPlayers)} Players`}
       />
 
@@ -646,9 +658,9 @@ export const PlayerAccountsDesk: React.FC = () => {
                         <td>{fmt(p.bonus)} ETB</td>
                         <td>
                           <div>{fmt(p.games)}</div>
-                          {((p.bingoGames || 0) > 0 || (p.kenoGames || 0) > 0) && (
+                          {((p.bingoGames || 0) > 0 || (p.kenoGames || 0) > 0 || (p.aviatorGames || 0) > 0) && (
                             <div className="tr" style={{ fontSize: '11px' }}>
-                              B:{fmt(p.bingoGames || 0)} · K:{fmt(p.kenoGames || 0)}
+                              B:{fmt(p.bingoGames || 0)} · K:{fmt(p.kenoGames || 0)} · A:{p.aviatorGames == null ? '—' : fmt(p.aviatorGames)}
                             </div>
                           )}
                         </td>
@@ -709,7 +721,7 @@ export const PlayerAccountsDesk: React.FC = () => {
         </div>
 
         {/* RIGHT COLUMN: Player Deep-Dive Dossier */}
-        {selectedDetails ? (
+        {selectedDetails && selectedDetails.id === selectedPlayerId ? (
           <div className="card">
             <div className="row" style={{ flexWrap: 'nowrap', gap: '12px' }}>
               <span className="av2 big">{ini(selectedDetails.name)}</span>
@@ -790,7 +802,7 @@ export const PlayerAccountsDesk: React.FC = () => {
                   {selectedDetails.netResult >= 0 ? '+' : '-'}ETB {fmt(Math.abs(selectedDetails.netResult))}
                 </div>
                 <div className="tr" style={{ fontSize: '11px' }}>
-                  Won minus staked
+                  Won minus accepted stakes (including live bets)
                 </div>
               </div>
             </div>
@@ -908,20 +920,9 @@ export const PlayerAccountsDesk: React.FC = () => {
                     <span style={{ color: 'var(--mute)' }}>Total won</span>
                     <b>ETB {fmt(selectedDetails.totalWon)}</b>
                   </div>
-                  <div className="lg">
-                    <span style={{ color: 'var(--mute)' }}>Bingo played</span>
-                    <b>
-                      {fmt(selectedDetails.bingoStats?.gamesCount ?? selectedDetails.gamesCount)} games ·{' '}
-                      {selectedDetails.bingoStats?.winsCount ?? 0} wins · ETB {fmt(selectedDetails.bingoStats?.totalStaked ?? 0)}
-                    </b>
-                  </div>
-                  <div className="lg">
-                    <span style={{ color: 'var(--mute)' }}>Keno played</span>
-                    <b>
-                      {fmt(selectedDetails.kenoStats?.gamesCount ?? 0)} tickets ·{' '}
-                      {selectedDetails.kenoStats?.winsCount ?? 0} wins · ETB {fmt(selectedDetails.kenoStats?.totalStaked ?? 0)}
-                    </b>
-                  </div>
+                  <PlayerGameOverview bingoStats={selectedDetails.bingoStats} kenoStats={selectedDetails.kenoStats}
+                    aviatorStats={selectedDetails.aviatorStats} unclassifiedWinAmount={selectedDetails.unclassifiedWinAmount}
+                    unclassifiedWinCreditsCount={selectedDetails.unclassifiedWinCreditsCount} />
 
                   {/* Internal Notes */}
                   <div className="sec" style={{ marginTop: '14px', paddingTop: '10px' }}>
@@ -1004,101 +1005,9 @@ export const PlayerAccountsDesk: React.FC = () => {
                 </table>
               )}
 
-              {activeTab === 'gm' && (() => {
-                const rawHistory: PlayerGameHistoryItem[] =
-                  selectedDetails.gameHistory ||
-                  selectedDetails.gms.map((g, i) => ({
-                    id: `legacy-bingo-${i}`,
-                    gameType: 'Bingo' as const,
-                    date: g[0],
-                    createdAtMs: 0,
-                    roomOrRound: g[1],
-                    stake: parseFloat(String(g[2]).replace(/[^0-9.]/g, '')) || 0,
-                    entryDetail: g[3],
-                    resultLabel: g[4],
-                    payoutAmount: 0,
-                    status: g[4].toLowerCase(),
-                    isBonus: false
-                  }));
-                const filteredGames =
-                  gameTypeFilter === 'all'
-                    ? rawHistory
-                    : rawHistory.filter(item => item.gameType === gameTypeFilter);
-
-                return (
-                  <div>
-                    <div className="tabs" style={{ marginBottom: '10px', gap: '6px' }}>
-                      {(['all', 'Bingo', 'Keno'] as const).map(fKey => (
-                        <button
-                          key={fKey}
-                          type="button"
-                          className={gameTypeFilter === fKey ? 'on' : ''}
-                          onClick={() => setGameTypeFilter(fKey)}
-                        >
-                          {fKey === 'all'
-                            ? `All (${rawHistory.length})`
-                            : fKey === 'Bingo'
-                              ? `Bingo (${rawHistory.filter(i => i.gameType === 'Bingo').length})`
-                              : `Keno (${rawHistory.filter(i => i.gameType === 'Keno').length})`}
-                        </button>
-                      ))}
-                    </div>
-
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Game</th>
-                          <th>Date</th>
-                          <th>Room / Round</th>
-                          <th>Stake</th>
-                          <th>Entry</th>
-                          <th>Result</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredGames.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ color: 'var(--mute)', textAlign: 'center', padding: '16px' }}>
-                              No {gameTypeFilter === 'all' ? '' : `${gameTypeFilter} `}games played yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredGames.map(item => (
-                            <tr key={item.id}>
-                              <td>
-                                <span
-                                  className="b"
-                                  style={{
-                                    fontSize: '11px',
-                                    background: item.gameType === 'Keno' ? '#dcfce7' : '#dbeafe',
-                                    color: item.gameType === 'Keno' ? '#166534' : '#1e40af'
-                                  }}
-                                >
-                                  {item.gameType.toUpperCase()}
-                                </span>
-                              </td>
-                              <td>{item.date}</td>
-                              <td>{item.roomOrRound}</td>
-                              <td>
-                                ETB {fmt(item.stake)}
-                                {item.isBonus && (
-                                  <span style={{ fontSize: '10.5px', color: '#b45309', marginLeft: '4px', fontWeight: 700 }}>
-                                    (BONUS)
-                                  </span>
-                                )}
-                              </td>
-                              <td>{item.entryDetail}</td>
-                              <td style={{ color: item.status === 'won' ? '#2e9e4f' : 'inherit', fontWeight: 700 }}>
-                                {item.resultLabel}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              })()}
+              {activeTab === 'gm' && (
+                <PlayerGameHistoryPanel key={`${selectedDetails.id}-${detailsRevision}`} playerId={selectedDetails.id} />
+              )}
 
               {activeTab === 'lg' && (
                 <table>
@@ -1136,7 +1045,12 @@ export const PlayerAccountsDesk: React.FC = () => {
           </div>
         ) : (
           <div className="card" style={{ display: 'grid', placeItems: 'center', minHeight: '300px', color: 'var(--mute)' }}>
-            {isLoadingDetails ? 'Loading player dossier...' : 'Select a player to view details'}
+            <div role={detailsError ? 'alert' : 'status'} style={{ padding: 16, textAlign: 'center' }}>
+              {isLoadingDetails ? 'Loading player dossier...' : detailsError || 'Select a player to view details'}
+              {detailsError && selectedPlayerId && <div style={{ marginTop: 12 }}>
+                <button type="button" onClick={() => void loadDetails(selectedPlayerId)}>Retry player details</button>
+              </div>}
+            </div>
           </div>
         )}
       </div>

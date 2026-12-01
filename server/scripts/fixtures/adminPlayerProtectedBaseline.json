@@ -1,0 +1,19 @@
+{
+  "files": {
+    "server/game/BingoGameEngine.ts": "a9fb243ba0f428cdea54b53b25059c444c2e26e3e4f6981546e81f3856eb3869",
+    "server/game/KenoGameEngine.ts": "fb3a493586ace21d87c07c0a8d15721242145b6de304c9f653619f7e9921224b",
+    "server/game/AviatorGameEngine.ts": "3f3efe1d0648f311c5abf76017d2615be0ba9ddaa411485356ae064a917f66ec",
+    "server/routes/wallet.ts": "988679c04e76126b60929153040ff7af7e0bc343bd44e012a16974df3a0e1fda",
+    "server/routes/admin.ts": "899f507fb544378fbb4f97fb17cae6fac889cf9ad94dd589120c3efb8750048c",
+    "server/db.ts": "ee03dd08abea7b445881cc0cb779377f60ae931314b499b1fb1451fa56c1ea72",
+    "server/io.ts": "b0e3770f7af63bc593d9c0eb8892926448d3b0da2206168b2b916b5fe2d98fff"
+  },
+  "protectedHandlers": {
+    "POST /:id/status": "5d5d0b0f22cba6bc6b866128735c7bc59d979325a3d18750b18f03a07a5e9ee5",
+    "POST /:id/adjust-balance": "f67797f092fac1028cfab0a2444fae17e52f83569734ad26321529f2c01d70e6",
+    "POST /:id/notes": "e50bf708ef0129c3bbea1e2a4a29f186458d4d5d44c99ee513417fa9a9f0ea20",
+    "POST /:id/message": "1c12fe53ced2d246600ef3f248ecd8041b42cc7856b900c1e1670c56bc92cf3c"
+  },
+  "uiMutationCallbacks": "3d5e3e4b73c571a5d6f6b81421619a7600a58c48453694e146f77062ffe03622",
+  "uiMutationReader": "26c297b30d8710fc3a348054979a2fea98bd55a36247bfd98e68bd17532a9f81"
+}
