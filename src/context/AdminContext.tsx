@@ -652,11 +652,6 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     if (!tx) return;
 
     try {
-      // Ensure valid admin token
-      try {
-        await apiClient.auth.adminLogin('1234');
-      } catch {}
-
       if (tx.type === 'deposit') {
         await apiClient.admin.approveDeposit(id);
       } else {
@@ -682,10 +677,6 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     if (!tx) return;
 
     try {
-      try {
-        await apiClient.auth.adminLogin('1234');
-      } catch {}
-
       if (tx.type === 'deposit') {
         await apiClient.admin.rejectDeposit(id, note);
       } else {
