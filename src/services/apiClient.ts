@@ -116,6 +116,25 @@ export async function getAdminAuthHeader(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+async function fetchAdminWithAuthRetry(url: string, init: RequestInit): Promise<Response> {
+  const adminHeaders = await getAdminAuthHeader();
+  let res = await fetch(url, {
+    ...init,
+    headers: { ...(init.headers || {}), ...adminHeaders }
+  });
+  if (res.status === 401 && typeof window !== 'undefined') {
+    localStorage.removeItem('lomi_admin_token');
+    const freshHeaders = await getAdminAuthHeader();
+    if (freshHeaders.Authorization) {
+      res = await fetch(url, {
+        ...init,
+        headers: { ...(init.headers || {}), ...freshHeaders }
+      });
+    }
+  }
+  return res;
+}
+
 export const apiClient = {
   // 1. Authentication Endpoints
   auth: {
@@ -502,22 +521,16 @@ export const apiClient = {
     },
 
     async approveDeposit(id: string) {
-      const adminHeaders = await getAdminAuthHeader();
-      const res = await fetch(`${API_BASE}/admin/deposits/${id}/approve`, {
-        method: 'POST',
-        headers: { ...adminHeaders }
+      const res = await fetchAdminWithAuthRetry(`${API_BASE}/admin/deposits/${id}/approve`, {
+        method: 'POST'
       });
       return handleResponse<{ success: boolean; message: string; newBalance: number }>(res);
     },
 
     async rejectDeposit(id: string, reason?: string) {
-      const adminHeaders = await getAdminAuthHeader();
-      const res = await fetch(`${API_BASE}/admin/deposits/${id}/reject`, {
+      const res = await fetchAdminWithAuthRetry(`${API_BASE}/admin/deposits/${id}/reject`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...adminHeaders
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason })
       });
       return handleResponse<{ success: boolean; message: string }>(res);
@@ -532,22 +545,16 @@ export const apiClient = {
     },
 
     async approveWithdrawal(id: string) {
-      const adminHeaders = await getAdminAuthHeader();
-      const res = await fetch(`${API_BASE}/admin/withdrawals/${id}/approve`, {
-        method: 'POST',
-        headers: { ...adminHeaders }
+      const res = await fetchAdminWithAuthRetry(`${API_BASE}/admin/withdrawals/${id}/approve`, {
+        method: 'POST'
       });
       return handleResponse<{ success: boolean; message: string }>(res);
     },
 
     async rejectWithdrawal(id: string, reason?: string) {
-      const adminHeaders = await getAdminAuthHeader();
-      const res = await fetch(`${API_BASE}/admin/withdrawals/${id}/reject`, {
+      const res = await fetchAdminWithAuthRetry(`${API_BASE}/admin/withdrawals/${id}/reject`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...adminHeaders
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason })
       });
       return handleResponse<{ success: boolean; message: string }>(res);
