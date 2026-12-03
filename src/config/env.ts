@@ -4,7 +4,7 @@
  * Netlify, Vercel, Render, and custom domains.
  */
 
-export const LIVE_BACKEND_ORIGIN = 'https://lomi-bingo-live.onrender.com';
+export const LIVE_BACKEND_ORIGIN = 'https://lomi-bingo.onrender.com';
 
 /**
  * Returns the authoritative backend origin for Socket.IO and REST API calls.
@@ -37,7 +37,7 @@ export const getBackendOrigin = (): string => {
 
   // Allow explicit override via environment variable if defined and not obsolete legacy domain
   const envUrl = (import.meta as any).env?.VITE_BACKEND_URL;
-  if (envUrl && typeof envUrl === 'string' && envUrl.startsWith('http') && !envUrl.includes('hp80') && !envUrl.includes('30pe') && !envUrl.includes('3li9') && !envUrl.includes('//lomi-bingo.onrender.com')) {
+  if (envUrl && typeof envUrl === 'string' && envUrl.startsWith('http') && !envUrl.includes('hp80') && !envUrl.includes('30pe') && !envUrl.includes('3li9') && !envUrl.includes('lomi-bingo-live')) {
     return envUrl.replace(/\/+$/, '');
   }
 

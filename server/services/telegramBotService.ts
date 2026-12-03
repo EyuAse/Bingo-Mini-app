@@ -338,7 +338,7 @@ export class TelegramBotService {
    * Register Webhook with Telegram API
    */
   public async setWebhook(customWebhookUrl?: string): Promise<{ success: boolean; message: string }> {
-    const defaultBackendOrigin = process.env.TELEGRAM_WEBHOOK_URL || process.env.RENDER_EXTERNAL_URL || 'https://lomi-bingo-live.onrender.com';
+    const defaultBackendOrigin = process.env.TELEGRAM_WEBHOOK_URL || process.env.RENDER_EXTERNAL_URL || 'https://lomi-bingo.onrender.com';
     let rawUrl = customWebhookUrl || (defaultBackendOrigin ? `${defaultBackendOrigin}/api/telegram-webhook` : (cfg.webAppUrl ? `${cfg.webAppUrl}/api/telegram-webhook` : ''));
     if (!rawUrl) {
       return { success: false, message: 'Webhook URL is required (configure TELEGRAM_WEBAPP_URL in Admin Desk or .env)' };
