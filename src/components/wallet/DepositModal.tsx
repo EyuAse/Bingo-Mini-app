@@ -21,7 +21,6 @@ interface DepositModalProps {
 
 export const DepositModal: React.FC<DepositModalProps> = ({ isOpen, onClose }) => {
   const { showToast, switchPage } = useApp();
-  const { refreshAdminData } = useAdmin();
   const { refreshBalance } = useWallet();
   const { user, updateProfile } = useAuth();
   const { t, lang } = useLanguage();
@@ -160,7 +159,6 @@ export const DepositModal: React.FC<DepositModalProps> = ({ isOpen, onClose }) =
         setTelebirrReceiver(next);
       }
       await refreshBalance();
-      await refreshAdminData();
       showToast(lang === 'am' ? `✅ የ${amount} ብር ተቀማጭ ጥያቄ ተልኳል!` : `✅ Deposit request of ${amount} ETB submitted!`);
     } catch (err: any) {
       showToast(`❌ ${err.message || 'Deposit submission failed'}`);

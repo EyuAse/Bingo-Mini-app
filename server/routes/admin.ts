@@ -239,7 +239,7 @@ router.get('/deposits', requireAdmin, async (_req, res) => {
       FROM deposit_requests d
       JOIN users u ON d.user_id = u.id
       ORDER BY d.created_at DESC
-      LIMIT 100
+      LIMIT 40
     `);
 
     const formatted = depositRes.rows.map(d => ({
@@ -581,7 +581,7 @@ router.get('/withdrawals', requireAdmin, async (_req, res) => {
       FROM withdrawal_requests w
       JOIN users u ON w.user_id = u.id
       ORDER BY w.created_at DESC
-      LIMIT 100
+      LIMIT 40
     `);
 
     const formatted = withdrawRes.rows.map(w => ({

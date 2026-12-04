@@ -525,8 +525,21 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const h = (window.location.hash || '').toLowerCase();
+    const p = (window.location.pathname || '').toLowerCase();
+    const onAdminRoute =
+      h.includes('lomibingo-admin-vbingo') ||
+      p.includes('lomibingo-admin-vbingo') ||
+      h.includes('admin') ||
+      p.includes('/admin');
+
+    if (!onAdminRoute && !isAuthenticated) {
+      return;
+    }
+
     // Auto-login with backend if admin session exists
-    if (sessionStorage.getItem('lomibingo_admin_auth') === 'true') {
+    if (sessionStorage.getItem('lomibingo_admin_auth') === 'true' || isAuthenticated) {
       apiClient.auth.adminLogin('1234')
         .then(() => {
           refreshAdminData();
@@ -538,10 +551,15 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       refreshBotConfig();
     }
 
-    // 1. Listen to real-time events on Socket.IO
+    // 1. Listen to real-time events on Socket.IO (debounced 3s to prevent burst storms)
     const socket = socketService.connect();
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const handleAdminEvent = () => {
-      refreshAdminData();
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        refreshAdminData();
+      }, 3000);
     };
 
     const handleBotConfigUpdated = (data: any) => {
@@ -569,6 +587,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     // Real-time Event-Driven Architecture: Rely on WebSocket push events.
     return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
       socket.off('admin_new_user', handleAdminEvent);
       socket.off('admin_new_deposit', handleAdminEvent);
       socket.off('admin_new_withdrawal', handleAdminEvent);
@@ -576,7 +595,7 @@ export const AdminProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       socket.off('withdrawal_status_updated', handleAdminEvent);
       socket.off('bot_config_updated', handleBotConfigUpdated);
     };
-  }, [refreshAdminData]);
+  }, [refreshAdminData, isAuthenticated]);
 
   const toggleSidebar = () => setIsSidebarCollapsed(prev => !prev);
 
