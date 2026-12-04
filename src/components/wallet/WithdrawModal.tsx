@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '../../context/WalletContext.tsx';
 import { useApp } from '../../context/AppContext.tsx';
-import { useAdmin } from '../../context/AdminContext.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { TelebirrLogo, CBELogo } from './PaymentLogos.tsx';
@@ -15,7 +14,6 @@ interface WithdrawModalProps {
 export const WithdrawModal: React.FC<WithdrawModalProps> = ({ isOpen, onClose }) => {
   const { balance, refreshBalance } = useWallet();
   const { showToast, switchPage } = useApp();
-  const { refreshAdminData } = useAdmin();
   const { user, updateProfile } = useAuth();
   const { t, lang } = useLanguage();
 
@@ -112,7 +110,6 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({ isOpen, onClose })
       }
 
       await refreshBalance();
-      await refreshAdminData();
       showToast(lang === 'am' ? `💸 የ${amount} ብር የወጪ ጥያቄ ተልኳል!` : `💸 Withdrawal request of ${amount} ETB submitted!`);
     } catch (err: any) {
       showToast(`❌ ${err.message || 'Withdrawal failed'}`);
