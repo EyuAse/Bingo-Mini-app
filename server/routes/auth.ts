@@ -145,11 +145,12 @@ router.post('/telegram', async (req, res) => {
         lockedBalance: parseFloat(userRow.locked_balance || '0')
       };
     } else {
-      // New User: Create atomically with initial 10 ETB Welcome Bonus & Referral Attribution
-      isNewUser = true;
-      const myReferralCode = 'LOMI-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+      // New User: Create atomically with initial Welcome Bonus & Referral Attribution (race-safe on concurrent opens)
+      try {
+        isNewUser = true;
+        const myReferralCode = 'LOMI-' + Math.random().toString(36).substring(2, 8).toUpperCase();
 
-      const result = await withTransaction(async (client) => {
+        const result = await withTransaction(async (client) => {
         // Resolve referrer if valid code passed
         let referrerId: string | null = null;
         if (referralCode && typeof referralCode === 'string') {
@@ -233,17 +234,42 @@ router.post('/telegram', async (req, res) => {
         lockedBalance: parseFloat(result.wallet.locked_balance || '0')
       };
 
-      // Broadcast new player registration to Admin Dashboard
-      io.emit('admin_new_user', {
-        id: userRow.id,
-        name: userRow.full_name,
-        phone: userRow.phone,
-        telegramUsername: userRow.telegram_username,
-        role: userRow.role,
-        balance: 0,
-        bonus: result.regBonus,
-        createdAt: userRow.created_at
-      });
+        // Broadcast new player registration to Admin Dashboard
+        io.emit('admin_new_user', {
+          id: userRow.id,
+          name: userRow.full_name,
+          phone: userRow.phone,
+          telegramUsername: userRow.telegram_username,
+          role: userRow.role,
+          balance: 0,
+          bonus: result.regBonus,
+          createdAt: userRow.created_at
+        });
+      } catch (insertErr: any) {
+        if (insertErr?.code === '23505' && tgIdNum) {
+          const raceRes = await query(
+            `SELECT u.*, w.balance, w.bonus, w.locked_balance
+             FROM users u
+             LEFT JOIN wallets w ON u.id = w.user_id
+             WHERE u.telegram_id = $1
+             LIMIT 1`,
+            [tgIdNum]
+          );
+          if (raceRes.rows.length > 0) {
+            isNewUser = false;
+            userRow = raceRes.rows[0];
+            walletRow = {
+              balance: parseFloat(userRow.balance || '0'),
+              bonus: parseFloat(userRow.bonus || '0'),
+              lockedBalance: parseFloat(userRow.locked_balance || '0')
+            };
+          } else {
+            throw insertErr;
+          }
+        } else {
+          throw insertErr;
+        }
+      }
     }
 
     const authUser = {
