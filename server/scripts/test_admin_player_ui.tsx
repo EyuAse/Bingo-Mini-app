@@ -32,7 +32,7 @@ async function main() {
   const stats = { gamesCount: 559, winsCount: 132, totalStaked: 6496.5, totalWon: 6505.57, netResult: 9.07 };
   const overview = renderToStaticMarkup(<PlayerGameOverview aviatorStats={stats} unclassifiedWinAmount={5.55} unclassifiedWinCreditsCount={1} />);
   assert.match(overview, /Aviator played/);assert.match(overview, /559 bets · 132 cashouts · ETB 6,496.50/);
-  assert.match(overview, /Breakdown unavailable/);assert.match(overview, /Unclassified completed win credits/);
+  assert.match(overview, /Breakdown unavailable/);assert.doesNotMatch(overview, /Unclassified completed win credits/);
   const empty = renderToStaticMarkup(<PlayerGameOverview aviatorStats={{ ...stats, gamesCount: 0, winsCount: 0, totalStaked: 0 }} />);
   assert.match(empty, /0 bets · 0 cashouts · ETB 0.00/);
   assert.equal(formatPlayerMoney(24.09), '24.09');

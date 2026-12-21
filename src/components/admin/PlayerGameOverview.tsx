@@ -19,9 +19,6 @@ export function PlayerGameOverview(props: Props) {
         ? `${stats.gamesCount.toLocaleString('en-US')} ${stats.gamesCount === 1 ? entries.slice(0, -1) : entries} · ${stats.winsCount.toLocaleString('en-US')} ${stats.winsCount === 1 ? wins.slice(0, -1) : wins} · ETB ${formatPlayerMoney(stats.totalStaked)}`
         : 'Breakdown unavailable — update the backend'}</b>
     </div>)}
-    {!!props.unclassifiedWinCreditsCount && <div role="note" style={{ padding: 10, borderRadius: 8, background: '#fef3c7', color: '#78350f', fontSize: 12 }}>
-      Unclassified completed win credits: {props.unclassifiedWinCreditsCount} · ETB {formatPlayerMoney(props.unclassifiedWinAmount || 0)}. Included in total won; not assigned to Bingo.
-    </div>}
     <p style={{ color: 'var(--mute)', fontSize: 11 }}>Stakes include accepted live bets and cash/bonus funding. Refunded and cancelled stakes are excluded. Won amounts are gross completed credits, not player profit.</p>
   </>;
 }
