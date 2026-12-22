@@ -11,6 +11,7 @@
  */
 
 import { EventEmitter } from 'events';
+import crypto from 'crypto';
 import { query } from '../db.ts';
 import { aviatorWalletAdapter } from '../db/AviatorWalletAdapter.ts';
 import { evaluateGameAccess } from '../services/featureFlags.ts';
@@ -484,6 +485,9 @@ export class AviatorGameEngine extends EventEmitter {
 
     const resolvedId = await aviatorWalletAdapter.resolveUserId(userId);
     const key = `${resolvedId}:${slotIndex}`;
+    if (this.settlingKeys.has(key)) {
+      return { success: false, error: 'Bet is currently updating' };
+    }
     if (this.realBets.has(key) && this.realBets.get(key)!.status === 'active') {
       return { success: false, error: 'Bet already placed in this slot' };
     }
@@ -494,61 +498,105 @@ export class AviatorGameEngine extends EventEmitter {
         ? Math.min(1000.0, Number(rawAuto.toFixed(2)))
         : null;
 
-    const roundId = await this.ensureRoundPersisted();
-    const idempotencyKey = `r${this.roundNumber}_u${resolvedId.replace(/-/g, '').slice(0, 12)}_s${slotIndex}`;
-    const debit = await aviatorWalletAdapter.deductBet(resolvedId, amount, roundId, this.roundNumber, idempotencyKey);
+    this.settlingKeys.add(key);
+    try {
+      if (this.phase !== 'waiting') {
+        return { success: false, error: 'Betting closed for current flight' };
+      }
 
-    if (!debit.success) {
-      return { success: false, error: debit.error || 'Insufficient balance' };
-    }
+      const roundId = await this.ensureRoundPersisted();
+      const targetRoundNumber = this.roundNumber;
+      const attemptTag = crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+      const idempotencyKey = `r${targetRoundNumber}_u${resolvedId.replace(/-/g, '').slice(0, 12)}_s${slotIndex}_${attemptTag}`;
+      const debit = await aviatorWalletAdapter.deductBet(resolvedId, amount, roundId, targetRoundNumber, idempotencyKey);
 
-    const betInsert = await query<{ id: string }>(
-      `INSERT INTO aviator_bets (
-        round_id, round_number, user_id, slot_index, bet_amount, auto_cashout,
-        real_deducted, bonus_deducted, reference_code, is_bonus, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active')
-      RETURNING id`,
-      [
+      if (!debit.success || debit.alreadyProcessed) {
+        return { success: false, error: debit.error || 'Duplicate bet attempt' };
+      }
+
+      // Post-debit guard: if round took off during wallet DB latency, refund immediately
+      if (this.phase !== 'waiting' || this.roundId !== roundId || this.roundNumber !== targetRoundNumber) {
+        await aviatorWalletAdapter
+          .refundBet(
+            resolvedId,
+            debit.realDeducted || 0,
+            debit.bonusDeducted || 0,
+            roundId,
+            debit.referenceCode,
+            targetRoundNumber,
+            'Betting Closed Before Confirmation'
+          )
+          .catch(() => {});
+        return { success: false, error: 'Betting closed before confirmation — your stake has been refunded safely' };
+      }
+
+      let betInsert: { rows: Array<{ id: string }> };
+      try {
+        betInsert = await query<{ id: string }>(
+          `INSERT INTO aviator_bets (
+            round_id, round_number, user_id, slot_index, bet_amount, auto_cashout,
+            real_deducted, bonus_deducted, reference_code, is_bonus, status
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active')
+          RETURNING id`,
+          [
+            roundId,
+            targetRoundNumber,
+            resolvedId,
+            slotIndex,
+            amount,
+            parsedAuto,
+            debit.realDeducted || 0,
+            debit.bonusDeducted || 0,
+            debit.referenceCode,
+            Boolean(debit.usedBonus)
+          ]
+        );
+      } catch (insertErr: any) {
+        console.error('❌ [Aviator] Failed to persist bet row — auto-refunding stake:', insertErr?.message || insertErr);
+        await aviatorWalletAdapter
+          .refundBet(
+            resolvedId,
+            debit.realDeducted || 0,
+            debit.bonusDeducted || 0,
+            roundId,
+            debit.referenceCode,
+            targetRoundNumber,
+            'Bet Persistence Error'
+          )
+          .catch(() => {});
+        return { success: false, error: 'Could not confirm bet — your stake has been refunded safely' };
+      }
+
+      const betObj: AviatorRealBet = {
+        id: betInsert.rows[0].id,
         roundId,
-        this.roundNumber,
-        resolvedId,
+        roundNumber: targetRoundNumber,
+        userId: resolvedId,
+        displayName: displayName || 'Player',
         slotIndex,
-        amount,
-        parsedAuto,
-        debit.realDeducted || 0,
-        debit.bonusDeducted || 0,
-        debit.referenceCode,
-        Boolean(debit.usedBonus)
-      ]
-    );
+        betAmount: amount,
+        autoCashout: parsedAuto,
+        cashoutMultiplier: null,
+        payoutAmount: 0,
+        realDeducted: debit.realDeducted || 0,
+        bonusDeducted: debit.bonusDeducted || 0,
+        referenceCode: debit.referenceCode,
+        status: 'active',
+        createdAt: Date.now()
+      };
 
-    const betObj: AviatorRealBet = {
-      id: betInsert.rows[0].id,
-      roundId,
-      roundNumber: this.roundNumber,
-      userId: resolvedId,
-      displayName: displayName || 'Player',
-      slotIndex,
-      betAmount: amount,
-      autoCashout: parsedAuto,
-      cashoutMultiplier: null,
-      payoutAmount: 0,
-      realDeducted: debit.realDeducted || 0,
-      bonusDeducted: debit.bonusDeducted || 0,
-      referenceCode: debit.referenceCode,
-      status: 'active',
-      createdAt: Date.now()
-    };
+      this.realBets.set(key, betObj);
+      this.scheduleBetsBroadcast(false);
 
-    this.realBets.set(key, betObj);
-    this.scheduleBetsBroadcast(false);
-
-    return {
-      success: true,
-      bet: betObj,
-      balanceAfter: debit.balanceAfter,
-      bonusAfter: debit.bonusAfter
-    };
+      return {
+        success: true,
+        bet: betObj,
+        balanceAfter: debit.balanceAfter,
+        bonusAfter: debit.bonusAfter
+      };
+    } finally {
+      this.settlingKeys.delete(key);
+    }
   }
 
   public async cancelBet(
@@ -628,7 +676,7 @@ export class AviatorGameEngine extends EventEmitter {
       bet.cashoutMultiplier = Number(mult.toFixed(2));
       bet.payoutAmount = payout;
 
-      const winRef = `${bet.roundNumber}_${resolvedId.slice(0, 8)}_s${slotIndex}`;
+      const winRef = `${bet.roundNumber}_${bet.id.replace(/-/g, '').slice(0, 12)}_s${slotIndex}`;
       const credit = await aviatorWalletAdapter.creditWin(resolvedId, payout, bet.roundId, winRef, bet.roundNumber);
       if (!credit.success) {
         bet.status = 'active';
