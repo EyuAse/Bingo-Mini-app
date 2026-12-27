@@ -169,6 +169,7 @@ class BingoGameEngine {
     livingClock: true
   };
   private lastClientActivityTimestamp: number = Date.now();
+  private lastScheduleRefreshAt: number = 0;
 
   public getBotConfig(): BotEngineConfig {
     return { ...this.botConfig };
@@ -1428,6 +1429,8 @@ class BingoGameEngine {
         clearInterval(interval);
         return;
       }
+
+      this.refreshRoom10ScheduleIfNeeded();
 
       // Eco-Sleep Guard: Check client activity across rooms
       let totalConnectedClients = 0;
@@ -3424,6 +3427,63 @@ class BingoGameEngine {
   }
 
   /**
+   * Re-evaluates Room 10's Ethiopian hourly schedule while idle in the lobby so
+   * bots automatically wake up at 06:00 AM EAT and sleep at 01:00 AM EAT without a restart.
+   */
+  public refreshRoom10ScheduleIfNeeded(customDate?: Date, forceCheck: boolean = false): boolean {
+    if (this.botConfig.mode === 'disabled' || this.botConfig.mode === 'fixed') {
+      return false;
+    }
+
+    const now = Date.now();
+    if (!forceCheck && now - this.lastScheduleRefreshAt < 15000) {
+      return false;
+    }
+    this.lastScheduleRefreshAt = now;
+
+    const room10 = this.rooms.get('room-10');
+    if (!room10 || room10.phase !== 'lobby') {
+      return false;
+    }
+
+    const bounds = getRoom10HourlyBounds(customDate);
+    const currentTarget = room10.dynamicBotTarget ?? 0;
+
+    if (currentTarget === 0 && bounds.max > 0) {
+      const nextTarget = calculateRoom10TargetBots(undefined, customDate);
+      if (nextTarget > 0) {
+        room10.dynamicBotTarget = nextTarget;
+        room10.targetBotsToSeed = sampleStandbyBots(nextTarget);
+        room10.opponentCards = [];
+        this.syncRoom10StandbyBots(room10, false);
+        room10.waitingForPlayers = !this.botConfig.livingClock && room10.tickets.size < 1;
+        this.broadcastRoomState(room10);
+        console.log(`🌅 [GameEngine] Room 10 morning schedule wakeup: ${nextTarget} bots scheduled.`);
+        return true;
+      }
+    }
+
+    if (currentTarget > 0 && bounds.max === 0 && room10.tickets.size === 0) {
+      let totalConnectedClients = 0;
+      for (const r of this.rooms.values()) {
+        totalConnectedClients += Math.max(r.activeSockets.size, r.activeUsers.size);
+      }
+      if (totalConnectedClients === 0) {
+        room10.dynamicBotTarget = 0;
+        room10.targetBotsToSeed = [];
+        room10.opponentCards = [];
+        room10.waitingForPlayers = true;
+        this.recalculatePot(room10);
+        this.broadcastRoomState(room10);
+        console.log(`🌙 [GameEngine] Room 10 idle night sleep: 0 bots scheduled.`);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
    * Self-Healing Watchdog: Ensures game never freezes even under extreme network disruption
    */
   public startWatchdogTimer() {
@@ -3431,7 +3491,9 @@ class BingoGameEngine {
       const sample = this.rooms.get('room-10');
       if (!sample) return;
 
-      if (sample.phase === 'playing') {
+      if (sample.phase === 'lobby') {
+        this.refreshRoom10ScheduleIfNeeded();
+      } else if (sample.phase === 'playing') {
         const now = Date.now();
         const stallThreshold = 14000; // 14 seconds without a ball drawn
         if (now - (sample.lastBallTime || 0) > stallThreshold) {
